@@ -70,6 +70,7 @@ export class App {
   // Ctrl-C leaves the loop unless the program replaced the binding.
   quitOnCtrlC: boolean = true;
   timers: Timer[] = [];
+  resizeFlag: boolean = false;
   input: Input = new Input();
   lastEvent: Event | null = null;
   private nextTimerId: number = 1;
@@ -139,6 +140,15 @@ export class App {
     this.running = true;
     this.dirty = true;
     this.nextPaintAt = nowMs();
+    // SIGWINCH wakes the wait instead of waiting for it to run out; the size is
+    // still read from the terminal, because a signal carries no numbers.
+    os.onSignal(
+      "SIGWINCH",
+      () => {
+        this.resizeFlag = true;
+        this.dirty = true;
+      }
+    );
     try {
       while (this.running) {
         const before = nowMs();
@@ -155,6 +165,7 @@ export class App {
           }
         }
         this.runDueTimers();
+        this.resizeFlag = false;
         if (this.term.refreshSize()) {
           this.screen.resize(this.term.cols, this.term.rows);
           const resized = this.onResize;
@@ -171,10 +182,13 @@ export class App {
     return;
   }
 
-  // How long the loop may wait for input: an hour when nothing is animating and
-  // no timer is pending, otherwise until the next frame or the next timer.
+  // How long the loop may wait for input. A frame or a timer decides it while
+  // something is moving; otherwise it is a short slice rather than a long wait,
+  // because a terminal that changed size has no byte to send: the only way to
+  // notice is to look, and looking twice a second means a window dragged for a
+  // second draws a frame for a size it no longer has.
   private waitMs(before: number): number {
-    let wait = 1000;
+    let wait = 50;
     if (this.dirty) wait = Math.max(1, Math.floor(this.nextPaintAt - before));
     let nextTimer = Infinity;
     for (const timer of this.timers) {
@@ -184,7 +198,8 @@ export class App {
       const untilTimer = Math.max(1, Math.floor(nextTimer - before));
       if (untilTimer < wait) wait = untilTimer;
     }
-    if (wait > 1000) wait = 1000;
+    if (wait > 50) wait = 50;
+    if (this.resizeFlag) return 1;
     return wait;
   }
 

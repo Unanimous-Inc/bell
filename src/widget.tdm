@@ -1,0 +1,314 @@
+// Widgets: a rectangle, a way to fill it, and the events it cares about.
+//
+// The base class is deliberately thin. A widget knows how to measure itself, how
+// to place itself in a rectangle, how to draw into the frame, and how to answer
+// an event; a container does the same and hands its children their rectangles.
+// Nothing owns a timer, a clock or a terminal: a widget that changed calls
+// `request()` on the frame it was given, and the loop decides when to draw.
+//
+// Every widget takes its `margin` off the rectangle it is given, so a container
+// arranges children and a child's own spacing are separate decisions.
+
+import { Buffer, Rect, BorderSet, BORDER_SINGLE, BORDER_NONE, drawBorder } from "./buffer.tdm";
+import { ColorMode, Style, COLOR_DEFAULT, ATTR_BOLD } from "./color.tdm";
+import { Axis, Align, Edges, Size, SizeKind, arrange, place, inset, wrappedLines } from "./layout.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { padTo, clip, clipWithEllipsis, textWidth } from "./width.tdm";
+
+export interface Frame {
+  request(): void;
+}
+
+export class Widget {
+  rect: Rect = new Rect();
+  margin: Edges = new Edges();
+  focusableFlag: boolean = false;
+  // What the widget asks for when nothing constrains it.
+  measure(maxW: number, maxH: number): number[] {
+    return [0, 0];
+  }
+
+  layout(rect: Rect): void {
+    this.rect = inset(rect, this.margin);
+    this.arrange();
+  }
+
+  // Containers override this to place their children inside `this.rect`.
+  arrange(): void {}
+
+  render(buf: Buffer): void {}
+
+  handle(event: Event): boolean {
+    return false;
+  }
+
+  get focusable(): boolean {
+    return this.focusableFlag;
+  }
+
+  // The rectangle a widget can draw in: its own, which already had the margin
+  // taken off.
+  get bounds(): Rect {
+    return this.rect;
+  }
+
+  contains(x: number, y: number): boolean {
+    return this.rect.contains(x, y);
+  }
+}
+
+// Text: the widget that makes `fit` mean something. Wraps at spaces, breaks a
+// word longer than the line, and aligns inside the width it was given.
+export class Text extends Widget {
+  text: string = "";
+  style: Style = new Style();
+  wrap: boolean = true;
+  align: Align = Align.Start;
+
+  constructor(text: string = "", style: Style = new Style()) {
+    super();
+    this.text = text;
+    this.style = style;
+  }
+
+  linesFor(cols: number): string[] {
+    if (!this.wrap) return this.text.split("\n");
+    return wrappedLines(this.text, Math.max(1, cols));
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const widest = Math.max(1, Math.min(maxW, textWidth(widestLine(this.text))));
+    const lines = this.wrap ? wrappedLines(this.text, widest) : this.text.split("\n");
+    return [widest, Math.min(maxH, lines.length)];
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const lines = this.linesFor(this.rect.w);
+    const limit = Math.min(lines.length, this.rect.h);
+    for (let i = 0; i < limit; i++) {
+      const line = this.wrap ? lines[i] : clipWithEllipsis(lines[i], this.rect.w);
+      buf.set(
+        this.rect.x + offsetFor(this.align, this.rect.w, textWidth(line)),
+        this.rect.y + i,
+        line,
+        this.style.fg,
+        this.style.bg,
+        this.style.attrs
+      );
+    }
+  }
+}
+
+fn widestLine(text: string): string {
+  let widest = "";
+  for (const line of text.split("\n")) {
+    if (textWidth(line) > textWidth(
+      widest
+    )) widest = line;
+  }
+  return widest;
+}
+
+fn offsetFor(align: Align, room: number, width: number): number {
+  if (align === Align.Center) return Math.max(0, Math.floor((room - width) / 2));
+  if (align === Align.End) return Math.max(0, room - width);
+  return 0;
+}
+
+// A box around one child: a border, padding, and the child placed inside it.
+export class Panel extends Widget {
+  child: Widget | null = null;
+  title: string = "";
+  padded: Edges = new Edges();
+  border: boolean = true;
+  borderStyle: Style = new Style();
+  fillStyle: Style | null = null;
+  align: Align = Align.Stretch;
+  valign: Align = Align.Stretch;
+
+  constructor(child: Widget | null = null) {
+    super();
+    this.child = child;
+  }
+
+  // The rectangle inside the border and the padding: what the child gets.
+  contentRect(): Rect {
+    const framed = this.border ? 1 : 0;
+    return inset(inset(this.rect, Edges.all(framed)), this.padded);
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const framed = (this.border ? 2 : 0) + this.padded.horizontal;
+    const framedV = (this.border ? 2 : 0) + this.padded.vertical;
+    const child = this.child;
+    if (child === null) return [Math.min(maxW, framed), Math.min(maxH, framedV)];
+    const inner = child.measure(Math.max(0, maxW - framed), Math.max(0, maxH - framedV));
+    return [inner[0] + framed, inner[1] + framedV];
+  }
+
+  arrange(): void {
+    const child = this.child;
+    if (child === null) return;
+    const room = this.contentRect();
+    const wanted = child.measure(room.w, room.h);
+    const placed = place(room, wanted[0], wanted[1], this.align, this.valign);
+    child.layout(placed);
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const fill = this.fillStyle;
+    if (fill !== null) buf.fill(this.rect, fill.fg, fill.bg, fill.attrs);
+    if (this.border) {
+      drawBorder(buf, this.rect, BORDER_SINGLE, this.borderStyle, this.title);
+    }
+    const child = this.child;
+    if (child !== null) child.render(buf);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+    }
+    const child = this.child;
+    if (child !== null && child.handle(event)) return true;
+    return false;
+  }
+}
+
+// A row or a column of children. Sizes are the caller's: a header is
+// `fixed(3)`, a list is `flex()`, a footer is `fit()`.
+export class Stack extends Widget {
+  axis: Axis = Axis.Column;
+  sizes: Size[] = [];
+  children: Widget[] = [];
+  gap: number = 0;
+  align: Align = Align.Stretch;
+
+  constructor(axis: Axis = Axis.Column) {
+    super();
+    this.axis = axis;
+  }
+
+  add(child: Widget, size: Size = new Size(SizeKind.Flex, 1)): Stack {
+    this.children.push(child);
+    this.sizes.push(size);
+    return this;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    let width = 0;
+    let height = 0;
+    for (let i = 0; i < this.children.length; i++) {
+      const size = i < this.sizes.length ? this.sizes[i] : new Size(SizeKind.Flex, 1);
+      const wanted = this.children[i].measure(maxW, maxH);
+      if (this.axis === Axis.Row) {
+        if (size.kind === SizeKind.Fixed) width += size.value;
+        else width += wanted[0];
+        if (wanted[1] > height) height = wanted[1];
+      } else {
+        if (size.kind === SizeKind.Fixed) height += size.value;
+        else height += wanted[1];
+        if (wanted[0] > width) width = wanted[0];
+      }
+    }
+    if (this.children.length > 1) {
+      if (this.axis === Axis.Row) width += this.gap * (this.children.length - 1);
+      else height += this.gap * (this.children.length - 1);
+    }
+    return [Math.min(maxW, width), Math.min(maxH, height)];
+  }
+
+  arrange(): void {
+    const measured: number[] = [];
+    for (let i = 0; i < this.children.length; i++) {
+      if (this.axis === Axis.Row) measured.push(this.children[i].measure(this.rect.w, this.rect.h)[0]);
+      else measured.push(this.children[i].measure(this.rect.w, this.rect.h)[1]);
+    }
+    const rects = arrange(this.rect, this.axis, this.sizes, this.gap, measured);
+    for (let i = 0; i < this.children.length && i < rects.length; i++) {
+      const child = this.children[i];
+      if (this.align === Align.Stretch) {
+        child.layout(rects[i]);
+        continue;
+      }
+      child.layout(place(rects[i], rects[i].w, rects[i].h, this.align, this.align));
+    }
+  }
+
+  render(buf: Buffer): void {
+    for (const child of this.children) child.render(buf);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      for (const child of this.children) {
+        if (child.contains(event.x, event.y) && child.handle(event)) return true;
+      }
+      return false;
+    }
+    for (const child of this.children) {
+      if (child.handle(event)) return true;
+    }
+    return false;
+  }
+
+  // The children a focus ring should walk, in order.
+  leaves(): Widget[] {
+    const out: Widget[] = [];
+    for (const child of this.children) {
+      if (child is Stack) {
+        for (const leaf of (child as Stack).leaves()) out.push(leaf);
+      } else {
+        out.push(child);
+      }
+    }
+    return out;
+  }
+}
+
+// Empty space with a size of its own: what pushes two things apart in a row.
+export class Spacer extends Widget {
+  measure(maxW: number, maxH: number): number[] {
+    return [0, 0];
+  }
+}
+
+// A horizontal rule, in the sizes the border sets already use.
+export class Divider extends Widget {
+  style: Style = new Style();
+  character: string = "─";
+  label: string = "";
+
+  constructor(style: Style = new Style()) {
+    super();
+    this.style = style;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [Math.min(maxW, maxW), 1];
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    buf.set(
+      this.rect.x,
+      this.rect.y,
+      this.character.repeat(this.rect.w),
+      this.style.fg,
+      this.style.bg,
+      this.style.attrs
+    );
+    if (this.label !== "") {
+      buf.set(
+        this.rect.x + 2,
+        this.rect.y,
+        " " + this.label + " ",
+        this.style.fg,
+        this.style.bg,
+        this.style.attrs
+      );
+    }
+  }
+}

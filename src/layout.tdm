@@ -1,0 +1,245 @@
+// Layout: terminal dimensions in, rectangles out.
+//
+// A program names what it wants in the units a person thinks in — a header two
+// rows tall, a list that takes the rest, a sidebar thirty columns wide, two
+// cells of padding — and this resolves it against a rectangle. The arithmetic
+// that turns that into cells lives here and nowhere else; a widget is handed a
+// `Rect` and draws inside it.
+//
+// Three kinds of size:
+//
+//   fixed(2)    exactly two cells, however much room there is
+//   flex()      a share of what is left over, split by weight
+//   fit()       the size the widget measured for itself, clamped to the room
+//
+// The rule under all of it: the parts add up to the whole. Space that does not
+// divide evenly goes to the earlier parts, one cell each, so a row of three
+// equal columns in seven cells is 3, 2, 2 and never 2, 2, 2 with a gap nobody
+// accounts for.
+
+import { Rect } from "./buffer.tdm";
+
+export enum SizeKind {
+  Fixed = 0, Flex = 1, Fit = 2,
+}
+
+export class Size {
+  kind: SizeKind = SizeKind.Flex;
+  value: number = 1;
+
+  constructor(kind: SizeKind = SizeKind.Flex, value: number = 1) {
+    this.kind = kind;
+    this.value = value;
+  }
+}
+
+export fn fixed(cells: number): Size {
+  return new Size(SizeKind.Fixed, Math.max(0, Math.floor(cells)));
+}
+
+export fn flex(weight: number = 1): Size {
+  return new Size(SizeKind.Flex, Math.max(0, weight));
+}
+
+export fn fit(): Size {
+  return new Size(SizeKind.Fit, 0);
+}
+
+export enum Axis {
+  Row = 0, Column = 1,
+}
+
+export enum Align {
+  Start = 0, Center = 1, End = 2, Stretch = 3,
+}
+
+export class Edges {
+  top: number = 0;
+  right: number = 0;
+  bottom: number = 0;
+  left: number = 0;
+
+  constructor(top: number = 0, right: number = 0, bottom: number = 0, left: number = 0) {
+    this.top = top;
+    this.right = right;
+    this.bottom = bottom;
+    this.left = left;
+  }
+
+  static all(n: number): Edges {
+    return new Edges(n, n, n, n);
+  }
+
+  static symmetric(horizontal: number, vertical: number = horizontal): Edges {
+    return new Edges(vertical, horizontal, vertical, horizontal);
+  }
+
+  get horizontal(): number {
+    return this.left + this.right;
+  }
+
+  get vertical(): number {
+    return this.top + this.bottom;
+  }
+
+  equalTo(other: Edges): boolean {
+    return this.top === other.top && this.right === other.right && this.bottom === other.bottom && this.left === other.left;
+  }
+}
+
+// The lengths a list of sizes takes along an extent of `total` cells. `measured`
+// is what each `fit` entry measured for itself; a missing entry measures zero.
+// Negative room is not an error: a terminal can be smaller than a widget's
+// minimum, and every length comes back zero rather than negative.
+export fn distribute(total: number, sizes: Size[], gap: number, measured: number[]): number[] {
+  const count = sizes.length;
+  const out: number[] = [];
+  if (count === 0) return out;
+  const room = Math.max(0, Math.floor(total));
+  const gaps = Math.max(0, count - 1) * Math.max(0, gap);
+
+  let used = 0;
+  let weight = 0;
+  const wants: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const size = sizes[i];
+    let want = 0;
+    if (size.kind === SizeKind.Fixed) {
+      want = Math.max(0, Math.floor(size.value));
+    } else if (size.kind === SizeKind.Fit) {
+      want = i < measured.length ? Math.max(0, Math.floor(measured[i])) : 0;
+    } else {
+      weight += size.value;
+    }
+    wants.push(want);
+    used += want;
+  }
+
+  const leftover = Math.max(0, room - gaps - used);
+  // A flex share is rounded down and the cells left over go one each to the
+  // earlier flex entries, so the sum is exact.
+  let given = 0;
+  const shares: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (sizes[i].kind === SizeKind.Flex && weight > 0) {
+      const share = Math.floor((leftover * sizes[i].value) / weight);
+      shares.push(share);
+      given += share;
+    } else {
+      shares.push(0);
+    }
+  }
+  let spare = leftover - given;
+  for (let i = 0; i < count && spare > 0; i++) {
+    if (sizes[i].kind === SizeKind.Flex && weight > 0) {
+      shares[i] += 1;
+      spare -= 1;
+    }
+  }
+
+  // Clamped as the lengths are handed out, not one by one: a fixed size larger
+  // than the frame must not let a later entry claim cells the frame does not
+  // have, or the parts would add up to more than the whole.
+  let remaining = room;
+  for (let i = 0; i < count; i++) {
+    const take = Math.max(0, Math.min(wants[i] + shares[i], remaining));
+    out.push(take);
+    remaining -= take;
+    if (i < count - 1) remaining = Math.max(0, remaining - Math.max(0, gap));
+  }
+  return out;
+}
+
+// The rectangles a list of sizes takes along an axis, in order.
+export fn arrange(rect: Rect, axis: Axis, sizes: Size[], gap: number, measured: number[]): Rect[] {
+  const out: Rect[] = [];
+  if (axis === Axis.Row) {
+    const lengths = distribute(rect.w, sizes, gap, measured);
+    let x = rect.x;
+    for (let i = 0; i < lengths.length; i++) {
+      out.push(new Rect(x, rect.y, lengths[i], rect.h));
+      x += lengths[i] + gap;
+    }
+    return out;
+  }
+  const lengths = distribute(rect.h, sizes, gap, measured);
+  let y = rect.y;
+  for (let i = 0; i < lengths.length; i++) {
+    out.push(new Rect(rect.x, y, rect.w, lengths[i]));
+    y += lengths[i] + gap;
+  }
+  return out;
+}
+
+// A box of `w` by `h` placed inside `rect` by its alignment. Stretch takes the
+// whole rectangle, which is what makes it the default.
+export fn place(rect: Rect, w: number, h: number, horizontal: Align, vertical: Align): Rect {
+  const width = Math.min(Math.max(0, w), rect.w);
+  const height = Math.min(Math.max(0, h), rect.h);
+  let x = rect.x;
+  let y = rect.y;
+  if (horizontal === Align.Center) x = rect.x + Math.floor((rect.w - width) / 2);
+  else if (horizontal === Align.End) x = rect.x + rect.w - width;
+  else if (horizontal === Align.Stretch) return new Rect(rect.x, y, rect.w, vertical === Align.Stretch ? rect.h : height);
+  if (vertical === Align.Center) y = rect.y + Math.floor((rect.h - height) / 2);
+  else if (vertical === Align.End) y = rect.y + rect.h - height;
+  else if (vertical === Align.Stretch) return new Rect(x, rect.y, width, rect.h);
+  return new Rect(x, y, width, height);
+}
+
+// A rectangle with edges taken off, never smaller than nothing.
+export fn inset(rect: Rect, edges: Edges): Rect {
+  return new Rect(
+    rect.x + edges.left,
+    rect.y + edges.top,
+    Math.max(0, rect.w - edges.horizontal),
+    Math.max(0, rect.h - edges.vertical),
+  );
+}
+
+// The height a block of text takes when it wraps into `cols` columns. A word
+// longer than the line is broken rather than left to overflow.
+export fn wrappedLines(text: string, cols: number): string[] {
+  const out: string[] = [];
+  if (cols <= 0) return out;
+  for (const paragraph of text.split("\n")) {
+    if (paragraph === "") {
+      out.push("");
+      continue;
+    }
+    let line = "";
+    let width = 0;
+    for (const word of paragraph.split(" ")) {
+      let piece = word;
+      const pieceWidth = unicode.width(piece);
+      if (width === 0) {
+        // A single word longer than the line is cut where it fills it.
+        while (unicode.width(piece) > cols) {
+          const head = unicode.truncate(piece, cols);
+          out.push(head);
+          piece = piece.slice(head.length);
+        }
+        line = piece;
+        width = unicode.width(piece);
+        continue;
+      }
+      if (width + 1 + pieceWidth <= cols) {
+        line += " " + piece;
+        width += 1 + pieceWidth;
+        continue;
+      }
+      out.push(line);
+      line = "";
+      width = 0;
+      while (unicode.width(piece) > cols) {
+        const head = unicode.truncate(piece, cols);
+        out.push(head);
+        piece = piece.slice(head.length);
+      }
+      line = piece;
+      width = unicode.width(piece);
+    }
+    out.push(line);
+  }
+  return out;
+}

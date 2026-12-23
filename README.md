@@ -76,6 +76,26 @@ terminal without it, `alt-x` still arrives, as the escape byte the terminal
 sends. Sequences a program has no meaning for — a device-attribute answer, a
 mode report — are dropped rather than reported as keys.
 
+## Layout
+
+A program names what it wants in the units a person thinks in, and the library
+resolves it against the terminal:
+
+```tandem
+const column = new Stack(Axis.Column);
+column.add(header, fixed(1));      // exactly one row
+column.add(body, flex());          // whatever is left
+column.add(footer, fixed(1));
+column.layout(new Rect(0, 0, app.cols, app.rows));
+column.render(app.screen.buf);
+```
+
+`fixed(2)`, `flex(weight)` and `fit()` (the size a widget measured for itself)
+are the whole vocabulary, plus `gap`, `margin`, `padding` and alignment
+(`Start`, `Center`, `End`, `Stretch`). The parts always add up to the whole:
+space that does not divide evenly goes to the earlier parts, and a terminal too
+small for the layout produces zeroed rectangles rather than negative ones.
+
 ## Colour
 
 Colours are 24-bit, and they degrade instead of failing. A terminal that
@@ -93,8 +113,8 @@ landed.
 |---|---|---|
 | 1 | package skeleton, cell buffer, diffing writer, colour degradation, terminal modes, the loop | landed |
 | 2 | input: keys and modifiers, Kitty keyboard protocol, text, mouse, wheel, paste, resize, focus | landed |
-| 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | next |
-| 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | |
+| 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | landed |
+| 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | next |
 | 5 | the three example applications, their captures, frame timings, `docs/api.md` | |
 
 ## Use it

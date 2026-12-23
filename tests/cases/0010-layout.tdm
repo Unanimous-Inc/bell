@@ -1,0 +1,83 @@
+// Constraints resolve to cells, and the parts add up to the whole.
+
+import { Rect } from "../../src/buffer.tdm";
+import { Axis, Align, Edges, Size, fixed, flex, fit, distribute, arrange, place, inset, wrappedLines } from "../../src/layout.tdm";
+
+// Three flexible columns in seven cells: 3, 2, 2 — the spare cell goes to the
+// first, and nothing is lost.
+const three = distribute(7, [flex(), flex(), flex()], 0, [0, 0, 0]);
+assert(three.join(",") === "3,2,2", "seven cells over three flexes, got " + three.join(","));
+
+// Fixed sizes are exact, and flex takes what is left.
+const mixed = distribute(20, [fixed(3), flex(), fixed(4)], 0, [0, 0, 0]);
+assert(mixed.join(",") === "3,13,4", "fixed, flex, fixed, got " + mixed.join(","));
+
+// A gap comes out of the room before flex does.
+const gapped = distribute(20, [fixed(3), flex(), fixed(4)], 2, [0, 0, 0]);
+assert(gapped.join(",") === "3,9,4", "two gaps cost four cells, got " + gapped.join(","));
+assert(gapped[0] + gapped[1] + gapped[2] + 4 === 20, "the gaps and the parts add up to the whole");
+
+// A fit size is what the widget measured, clamped to the room it has.
+const fitted = distribute(10, [fit(), flex()], 0, [4, 0]);
+assert(fitted.join(",") === "4,6", "fit took its measurement, got " + fitted.join(","));
+const overFit = distribute(5, [fit()], 0, [40]);
+assert(overFit[0] === 5, "a fit larger than the frame is clamped, got " + String(overFit[0]));
+
+// Weights are shares, not cells: 1 and 3 over eight cells is 2 and 6.
+const weighted = distribute(8, [flex(1), flex(3)], 0, [0, 0]);
+assert(weighted.join(",") === "2,6", "weights split the room, got " + weighted.join(","));
+
+// A terminal smaller than the widgets asks for gets zeroes, never negative
+// lengths and never a panic.
+const tiny = distribute(2, [fixed(10), fixed(10)], 1, [0, 0]);
+assert(tiny[0] >= 0 && tiny[1] >= 0, "no negative lengths, got " + tiny.join(","));
+assert(tiny[0] + tiny[1] <= 2, "the lengths fit the frame, got " + tiny.join(","));
+
+// Rectangles along an axis, in order, with the gap between them and not after.
+const rects = arrange(new Rect(0, 0, 10, 5), Axis.Row, [fixed(2), flex(), fixed(2)], 1, [0, 0, 0]);
+assert(rects[0].x === 0 && rects[0].w === 2, "the first column");
+assert(
+  rects[1].x === 3 && rects[1].w === 4,
+  "the middle column starts after the gap, got x=" + String(rects[1].x) + " w=" + String(rects[1].w)
+);
+assert(
+  rects[2].x === 8 && rects[2].w === 2,
+  "the last column ends at the edge, got x=" + String(rects[2].x)
+);
+assert(rects[2].right === 10, "the last column ends where the frame does");
+
+const rows = arrange(new Rect(0, 0, 10, 6), Axis.Column, [fixed(1), flex(), fixed(1)], 0, [0, 0, 0]);
+assert(rows[0].h === 1 && rows[1].h === 4 && rows[2].h === 1, "header, body, footer");
+
+// Alignment places a small box inside a big one.
+const centred = place(new Rect(0, 0, 10, 5), 4, 3, Align.Center, Align.Center);
+assert(
+  centred.x === 3 && centred.y === 1,
+  "centred, got " + String(centred.x) + "," + String(centred.y)
+);
+const end = place(new Rect(0, 0, 10, 5), 4, 1, Align.End, Align.End);
+assert(end.x === 6 && end.y === 4, "at the end, got " + String(end.x) + "," + String(end.y));
+const stretch = place(new Rect(0, 0, 10, 5), 4, 1, Align.Stretch, Align.Start);
+assert(stretch.w === 10, "stretch takes the width it was given, got " + String(stretch.w));
+
+// Edges come off a rectangle without going negative.
+const inner = inset(new Rect(0, 0, 10, 5), new Edges(1, 2, 1, 2));
+assert(inner.x === 2 && inner.y === 1 && inner.w === 6 && inner.h === 3, "a padded rectangle");
+const squeezed = inset(new Rect(0, 0, 3, 3), Edges.all(4));
+assert(squeezed.w === 0 && squeezed.h === 0, "padding larger than the box leaves nothing");
+
+// Wrapping: at spaces, and a word with no space in it is broken at the column.
+const wrapped = wrappedLines("the quick brown fox", 10);
+assert(
+  wrapped.join("|") === "the quick|brown fox",
+  "wrapped at the space, got " + wrapped.join("|")
+);
+const broken = wrappedLines("abcdefghij", 4);
+assert(broken.join("|") === "abcd|efgh|ij", "a long word is broken, got " + broken.join("|"));
+const paragraphs = wrappedLines("one\n\ntwo", 10);
+assert(
+  paragraphs.length === 3 && paragraphs[1] === "",
+  "a blank line is kept, got " + paragraphs.join("|")
+);
+
+println("0010-layout ok");
