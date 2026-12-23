@@ -1,0 +1,248 @@
+// A file browser: the current directory on the left, the selected entry's details
+// on the right.
+//
+//   tandem build examples/file-browser/main.tdm -o files && ./files [start-dir]
+//
+// Up and down move, return enters a directory, backspace or left goes to the
+// parent, / filters what is listed, q quits.
+
+import {
+  App, Rect, Style, Theme, Text, Panel, Stack, Divider, ListView, InputField, Event, EventKind,
+  leavesOf, Axis, Edges, fixed, flex,
+} from "../../src/main.tdm";
+
+class Entry {
+  name: string;
+  isDir: boolean;
+  size: number;
+
+  constructor(name: string, isDir: boolean, size: number) {
+    this.name = name;
+    this.isDir = isDir;
+    this.size = size;
+  }
+}
+
+const app = new App({ mouse: true, paste: true });
+const theme = Theme.dark();
+app.theme = theme;
+
+let cwd: string = argv.length > 0 ? String(argv[0]) : os.cwd();
+let entries: Entry[] = [];
+let filter = "";
+let error = "";
+
+const title = new Text("bell — files", theme.heading);
+const pathLine = new Text("", theme.dim);
+const filterField = new InputField("", "filter…");
+filterField.onChange = (value: string): void => {
+  filter = value;
+  refresh();
+};
+
+const list = new ListView([]);
+list.theme = theme;
+list.onActivate = (index: number): void => {
+  open(at(index));
+};
+list.onSelect = (index: number): void => {
+  show(index);
+};
+
+const detailTitle = new Text("details", theme.heading);
+const detailBody = new Text("", theme.text);
+detailBody.wrap = true;
+const previewText = new Text("", theme.dim);
+previewText.wrap = true;
+
+const detailPane = new Stack(Axis.Column);
+detailPane.add(detailTitle, fixed(1));
+detailPane.add(detailBody, fixed(4));
+detailPane.add(new Divider(theme.border), fixed(1));
+detailPane.add(previewText, flex());
+
+const detailPanel = new Panel(detailPane);
+detailPanel.title = "selection";
+detailPanel.padded = Edges.all(1);
+detailPanel.borderStyle = theme.border;
+detailPanel.fillStyle = theme.text.withBg(theme.surface);
+
+const listPanel = new Panel(list);
+listPanel.title = "files";
+listPanel.borderStyle = theme.borderFocused;
+listPanel.padded = Edges.all(0);
+
+const body = new Stack(Axis.Row);
+body.add(listPanel, fixed(34));
+body.add(detailPanel, flex());
+
+const status = new Text("", theme.dim);
+
+const page = new Stack(Axis.Column);
+page.add(title, fixed(1));
+page.add(pathLine, fixed(1));
+page.add(filterField, fixed(1));
+page.add(body, flex());
+page.add(status, fixed(1));
+app.root = page;
+
+fn at(index: number): Entry {
+  if (index < 0 || index >= entries.length) return new Entry("", false, 0);
+  return entries[index];
+}
+
+fn displayName(entry: Entry): string {
+  return (entry.isDir ? "▸ " : "  ") + entry.name;
+}
+
+fn humanSize(bytes: number): string {
+  if (bytes < 1024) return String(bytes) + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+// The list is rebuilt whenever the directory or the filter changes; the
+// selection stays on the same name when that name is still there.
+fn entryFor(name: string): Entry {
+  const path = cwd === "/" ? "/" + name : cwd + "/" + name;
+  let isDir = false;
+  let size = 0;
+  try {
+    const st: any = fs.stat(path);
+    isDir = st.isDirectory === true;
+    size = Number(st.size);
+  } catch (e) {
+    isDir = false;
+    size = 0;
+  }
+  return new Entry(name, isDir, size);
+}
+
+// The list is rebuilt whenever the directory or the filter changes; the
+// selection stays on the same name when that name is still there.
+fn refresh(): void {
+  error = "";
+  const fresh: Entry[] = [];
+  let names: string[] = [];
+  try {
+    names = fs.readdir(cwd);
+  } catch (e) {
+    error = "cannot read " + cwd + ": " + String(e);
+    names = [];
+  }
+  for (const name of names) {
+    if (filter !== "" && !name.toLowerCase().includes(filter.toLowerCase())) continue;
+    fresh.push(entryFor(name));
+  }
+  fresh.sort((a: Entry, b: Entry): number => {
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  });
+  const previous: string = list.selected < entries.length ? entries[list.selected].name : "";
+  entries = fresh;
+  const labels: string[] = [];
+  for (const entry of entries) labels.push(displayName(entry));
+  list.items = labels;
+  list.selected = 0;
+  list.offset = 0;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].name === previous) list.select(i);
+  }
+  show(list.selected);
+  app.requestFrame();
+}
+
+fn show(index: number): void {
+  const entry = at(index);
+  if (entry.name === "") {
+    detailTitle.text = "details";
+    detailBody.text = error !== "" ? error : "nothing here";
+    previewText.text = "";
+    app.requestFrame();
+    return;
+  }
+  const path = cwd === "/" ? "/" + entry.name : cwd + "/" + entry.name;
+  detailTitle.text = entry.name;
+  detailBody.text = (entry.isDir ? "directory" : "file, " + humanSize(entry.size)) + "\n" + path;
+  if (entry.isDir) {
+    try {
+      const inside = fs.readdir(path);
+      previewText.text = String(inside.length) + " entries inside";
+    } catch (e) {
+      previewText.text = "cannot open: " + String(e);
+    }
+  } else if (entry.size < 4096) {
+    try {
+      previewText.text = fs.readFile(path).slice(0, 600);
+    } catch (e) {
+      previewText.text = "";
+    }
+  } else {
+    previewText.text = "(not previewed: larger than 4 KB)";
+  }
+  app.requestFrame();
+}
+
+fn open(entry: Entry): void {
+  if (entry.name === "" || !entry.isDir) return;
+  const next = cwd === "/" ? "/" + entry.name : cwd + "/" + entry.name;
+  try {
+    const names = fs.readdir(next);
+    cwd = next;
+    refresh();
+  } catch (e) {
+    error = "cannot enter " + next;
+    app.toast("cannot enter " + entry.name, 1500);
+  }
+}
+
+fn up(): void {
+  if (cwd === "/") return;
+  const cut = cwd.lastIndexOf("/");
+  cwd = cut <= 0 ? "/" : cwd.slice(0, cut);
+  refresh();
+}
+
+app.onEvent = (a: App, event: Event): boolean => {
+  // While the filter has the focus, letters are letters; elsewhere they are
+  // shortcuts.
+  if (a.focus.current === filterField) {
+    if (event.kind === EventKind.Key && event.name === "escape") {
+      a.focus.focus(list);
+      a.requestFrame();
+      return true;
+    }
+    if (event.kind === EventKind.Key && event.name === "down") {
+      a.focus.focus(list);
+      a.requestFrame();
+      return true;
+    }
+    return false;
+  }
+  const name = event.kind === EventKind.Key ? event.name : event.kind === EventKind.Text ? event.text : "";
+  if (name === "q") {
+    a.quit();
+    return true;
+  }
+  if (name === "/") {
+    a.focus.focus(filterField);
+    a.requestFrame();
+    return true;
+  }
+  if (event.kind === EventKind.Key && (event.name === "backspace" || event.name === "left")) {
+    up();
+    return true;
+  }
+  return false;
+};
+
+app.onFrame = (a: App): void => {
+  pathLine.text = cwd + (filter !== "" ? "   filter: " + filter : "");
+  const count = entries.length;
+  status.text = String(count) + (count === 1 ? " entry" : " entries") + "   ·   return opens a directory, backspace goes up, / filters, q quits";
+};
+
+refresh();
+app.focus.set(leavesOf(page));
+app.focus.focus(list);
+app.run();

@@ -1,0 +1,185 @@
+// A table that updates while you look at it: four services, a metric that moves
+// every 400 ms, sorting the caller owns, and a spinner that keeps turning.
+//
+//   tandem build examples/live-table/main.tdm -o live && ./live
+//
+// up/down select a row, left/right or the header click sort a column, s cycles
+// the sort column, space pauses the feed, p pauses too, q quits.
+
+import {
+  App, Style, Theme, Text, Panel, Stack, Divider, Table, Spinner, ProgressBar, Event, EventKind,
+  leavesOf, Axis, Edges, fixed, flex, drawBorder, BORDER_ROUND, Rect,
+} from "../../src/main.tdm";
+
+class Row {
+  name: string;
+  host: string;
+  cpu: number;
+  memory: number;
+  requests: number;
+  state: string;
+
+  constructor(name: string, host: string, cpu: number, memory: number, requests: number, state: string) {
+    this.name = name;
+    this.host = host;
+    this.cpu = cpu;
+    this.memory = memory;
+    this.requests = requests;
+    this.state = state;
+  }
+}
+
+const app = new App({ mouse: true });
+const theme = Theme.vivid();
+app.theme = theme;
+
+// A small deterministic generator: the same run shows the same numbers, which
+// is what makes this example a measurement rather than a light show.
+let seed = 1337;
+fn next(): number {
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return seed / 2147483648;
+}
+
+let rows: Row[] = [
+  new Row("gateway", "eu-1", 34, 412, 1280, "up"),
+  new Row("accounts", "eu-1", 52, 980, 940, "up"),
+  new Row("search", "us-2", 71, 1540, 610, "degraded"),
+  new Row("billing", "eu-1", 18, 340, 220, "up"),
+  new Row("media", "us-2", 63, 2210, 410, "up"),
+];
+
+const table = new Table(["service", "host", "cpu %", "memory MB", "requests/s", "state"], []);
+table.theme = theme;
+table.widths = [12, 6, 7, 10, 12, 0];
+table.onSort = (column: number, ascending: boolean): void => {
+  sortBy(column, ascending);
+};
+
+const spinner = new Spinner("live");
+const progress = new ProgressBar(0, "cluster load");
+const detail = new Text("", theme.dim);
+
+const panel = new Panel(table);
+panel.title = "services";
+panel.borderStyle = theme.borderFocused;
+panel.padded = Edges.all(0);
+
+const footer = new Stack(Axis.Row);
+footer.add(spinner, fixed(14));
+footer.add(progress, flex());
+footer.add(new Panel(detail), fixed(34));
+
+const title = new Text("bell — live table", theme.heading);
+const help = new Text("up/down select · left/right sort · space pause · q quit", theme.dim);
+
+const page = new Stack(Axis.Column);
+page.add(title, fixed(1));
+page.add(panel, flex());
+page.add(footer, fixed(3));
+page.add(help, fixed(1));
+app.root = page;
+
+let paused = false;
+let sortColumn = 0;
+let sortAscending = true;
+
+fn cell(row: Row, column: number): string {
+  if (column === 0) return row.name;
+  if (column === 1) return row.host;
+  if (column === 2) return String(Math.round(row.cpu));
+  if (column === 3) return String(Math.round(row.memory));
+  if (column === 4) return String(Math.round(row.requests));
+  return row.state;
+}
+
+fn sortBy(column: number, ascending: boolean): void {
+  sortColumn = column;
+  sortAscending = ascending;
+  rows.sort((a: Row, b: Row): number => {
+    let order = 0;
+    if (column === 0 || column === 1 || column === 5) {
+      const av = cell(a, column);
+      const bv = cell(b, column);
+      order = av < bv ? -1 : av > bv ? 1 : 0;
+    } else {
+      order = Number(cell(a, column)) - Number(cell(b, column));
+    }
+    return ascending ? order : -order;
+  });
+  table.sortColumn = column;
+  table.ascending = ascending;
+  refreshRows();
+}
+
+fn refreshRows(): void {
+  const cells: string[][] = [];
+  for (const row of rows) {
+    const line: string[] = [];
+    for (let c = 0; c < 6; c++) line.push(cell(row, c));
+    cells.push(line);
+  }
+  table.rows = cells;
+}
+
+fn tick(): void {
+  spinner.advance();
+  if (!paused) {
+    for (const row of rows) {
+      row.cpu = Math.max(2, Math.min(99, row.cpu + (next() - 0.5) * 14));
+      row.memory = Math.max(120, row.memory + (next() - 0.5) * 60);
+      row.requests = Math.max(20, row.requests + (next() - 0.5) * 180);
+      row.state = row.cpu > 78 ? "degraded" : "up";
+    }
+    sortBy(sortColumn, sortAscending);
+  }
+  let load = 0;
+  for (const row of rows) load += row.cpu;
+  progress.value = load / (rows.length * 100);
+  const selected = table.selected < rows.length ? rows[table.selected] : rows[0];
+  detail.text = paused ? "paused" : selected.name + " · " + Math.round(selected.cpu) + "% cpu · " + Math.round(selected.requests) + " rps";
+  app.requestFrame();
+}
+
+app.setInterval(tick, 400);
+
+app.onEvent = (a: App, event: Event): boolean => {
+  const name = event.kind === EventKind.Key ? event.name : event.kind === EventKind.Text ? event.text : "";
+  if (name === "q") {
+    a.quit();
+    return true;
+  }
+  if (name === " ") {
+    paused = !paused;
+    a.requestFrame();
+    return true;
+  }
+  if (name === "s") {
+    const nextColumn = (sortColumn + 1) % 6;
+    sortBy(nextColumn, true);
+    a.requestFrame();
+    return true;
+  }
+  if (name === "left") {
+    sortBy((sortColumn + 5) % 6, true);
+    a.requestFrame();
+    return true;
+  }
+  if (name === "right") {
+    sortBy((sortColumn + 1) % 6, true);
+    a.requestFrame();
+    return true;
+  }
+  return false;
+};
+
+app.onFrame = (a: App): void => {
+  title.text = "bell — live table" + (paused ? "   (paused)" : "");
+};
+
+refreshRows();
+sortBy(0, true);
+table.select(0);
+app.focus.set(leavesOf(page));
+app.focus.focus(table);
+app.run();
