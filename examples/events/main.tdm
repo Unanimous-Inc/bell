@@ -1,0 +1,97 @@
+// Every kind of event bell reports, as it arrives: a key with its modifiers, the
+// character that is text, a pointer press and drag, a paste, focus, and a
+// resize.
+//
+//   tandem build examples/events/main.tdm -o events && ./events
+//
+// Type, move the pointer, hold a button and drag, paste something (the terminal
+// brackets it), leave the window and come back, resize it. q leaves.
+
+import {
+  App,
+  Event,
+  EventKind,
+  rgb,
+  ansi,
+  Style,
+  ATTR_BOLD,
+  drawBorder,
+  BORDER_ROUND,
+  Rect,
+  clipWithEllipsis }
+from "../../src/main.tdm";
+
+const app = new App({ mouse: true, paste: true, focus: true });
+const log: string[] = [];
+let focused = true;
+
+fn record(line: string): void {
+  log.push(line);
+  while (log.length > 14) log.shift();
+}
+
+app.onEvent = (a: App, event: Event): boolean => {
+  if (event.kind === EventKind.Focus) {
+    focused = event.focused;
+    record(event.toString());
+    a.requestFrame();
+    return true;
+  }
+  if (event.kind === EventKind.Resize) {
+    record(event.toString());
+    a.requestFrame();
+    return true;
+  }
+  if (event.kind === EventKind.Mouse) {
+    record(event.toString());
+    a.requestFrame();
+    return true;
+  }
+  if (event.kind === EventKind.Paste) {
+    record("paste " + String(event.text.length) + " chars: " + event.text.replace(/\n/g, "\\n"));
+    a.requestFrame();
+    return true;
+  }
+  return false;
+};
+
+app.onKey = (a: App, event: Event): boolean => {
+  if (event.kind === EventKind.Text) {
+    record("text " + JSON.stringify(event.text));
+    a.requestFrame();
+    return true;
+  }
+  if (event.name === "q") {
+    a.quit();
+    return true;
+  }
+  record(event.toString());
+  a.requestFrame();
+  return true;
+};
+
+app.onFrame = (a: App): void => {
+  const buf = a.screen.buf;
+  const cols = buf.cols;
+  const rows = buf.rows;
+  buf.set(1, 0, "bell — events", rgb(255, 255, 255), -1, ATTR_BOLD);
+  const status = "size " + String(cols) + "x" + String(rows) + "   focus " + (focused ? "in" : "out") + "   kitty " + (a.term.kittyOn ? "on" : "off") + "   paste " + (a.term.pasteOn ? "on" : "off") + "   frame " + a.lastFrameMs.toFixed(2) + "ms";
+  buf.set(1, 1, status, ansi(245), -1);
+
+  const box = new Rect(1, 3, Math.min(70, cols - 2), Math.min(16, rows - 4));
+  buf.fill(box, ansi(252), ansi(235));
+  drawBorder(buf, box, BORDER_ROUND, Style.make(ansi(111), ansi(235)), "last 14 events");
+  for (let i = 0; i < log.length; i++) {
+    const line = log[log.length - 1 - i];
+    buf.set(
+      box.x + 2,
+      box.bottom - 2 - i,
+      clipWithEllipsis(line, box.w - 4),
+      i === 0 ? ansi(255) : ansi(247),
+      ansi(235)
+    );
+  }
+  buf.set(1, rows - 1, "q quits · space, arrows and typing are logged", ansi(243), -1);
+};
+
+app.run();

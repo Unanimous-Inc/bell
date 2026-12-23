@@ -4,3 +4,5 @@ bin/
 *.tdm.bin
 build/
 examples/*/app
+__pycache__/
+*.pyc

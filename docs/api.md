@@ -51,6 +51,34 @@ terminal. A runtime panic is the one path Tandem code cannot hook, and the
 runtime's own restore covers the alternate screen, the cursor, raw mode and the
 pointer there.
 
+## Events (`src/input.tdm`)
+
+An `Event` has `kind` (`EventKind`), and then only the fields its kind uses:
+`name`, `text`, `ctrl`, `alt`, `shift`, `repeat`, `release`; `x`, `y`, `button`,
+`action`, `wheel`; `cols`, `rows`; `focused`; `raw`.
+
+| Kind | Carries | From |
+|---|---|---|
+| `EventKind.Key` | `name` (`"a"`, `"space"`, `"return"`, `"up"`, `"pageup"`, `"f1"`, `"escape"`), `ctrl`, `alt`, `shift`, `repeat`, `release` | a key that is a command rather than a character |
+| `EventKind.Text` | `text` | a character (or a run of them) that inputs text |
+| `EventKind.Mouse` | `x`, `y` (cells, from zero), `button` (0 left, 1 middle, 2 right), `action` (`"press"`, `"release"`, `"move"`, `"wheel"`), `wheel` (+1 up, −1 down) | SGR pointer reporting |
+| `EventKind.Paste` | `text` | everything between the bracketed-paste markers, as one event |
+| `EventKind.Resize` | `cols`, `rows` | the terminal changed size |
+| `EventKind.Focus` | `focused` | the window was left or re-entered |
+
+| Call | What it does |
+|---|---|
+| `new Input()` | The decoder: paste state, and the sequences `tui` does not name. |
+| `input.ingest(tuiEvent)` | One runtime event, as the bell events it means (`Event[]`). |
+| `input.drain()` | Everything already buffered, then stops. |
+| `parseSequence(bytes)` | One complete escape sequence as an event, or `null`. Exported for a program that reads its own bytes. |
+| `event.toString()` | `key(up+ctrl)`, `text("a")`, `mouse(press 0 9,4)`, `paste(15 chars)`, `resize(60x14)`, `focus(in)`. |
+
+`App` dispatches, in this order: `onEvent`, then `onKey` (keys and text),
+`onMouse`, `onPaste`, `onFocus` — each answering `true` when it consumed the
+event. `ctrl-c` leaves the loop before any of them unless `quitOnCtrlC` is
+false.
+
 ## `Screen` — a frame into bytes (`src/render.tdm`)
 
 | Member | Type | What it does |

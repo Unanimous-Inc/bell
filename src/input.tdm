@@ -1,0 +1,482 @@
+// Input: the bytes a terminal sends, turned into events a widget can act on.
+//
+// Three layers, and each one is here because the one below it cannot answer:
+//
+//  * the runtime's `tui.key` waits for bytes and names the keys it knows;
+//  * this module re-reads the raw bytes behind every event, which is how the
+//    sequences `tui` does not name — the Kitty keyboard protocol's `CSI u`, the
+//    bracketed-paste markers, focus reports — become events rather than
+//    "unknown";
+//  * a widget never sees either. It sees a `Key`, a `Text`, a `Mouse`, a
+//    `Paste`, a `Resize` or a `Focus`, with the coordinates already counted from
+//    zero the way a cell grid counts.
+//
+// Text is separate from key codes on purpose. A key event says "the key named a
+// was pressed with ctrl"; a text event says "the character a is input". A field
+// that wants typing listens to text; a widget that wants shortcuts listens to
+// keys; and neither has to guess whether ctrl+a or the character á arrived.
+
+export enum EventKind {
+  Key = 0, Text = 1, Mouse = 2, Paste = 3, Resize = 4, Focus = 5,
+}
+
+export class Event {
+  kind: EventKind = EventKind.Key;
+  // A key's name: "a", "space", "return", "up", "f1", "escape", …
+  name: string = "";
+  // Text the event inputs, for a Text or a Paste event.
+  text: string = "";
+  ctrl: boolean = false;
+  alt: boolean = false;
+  shift: boolean = false;
+  repeat: boolean = false;
+  release: boolean = false;
+  // Pointer events, in cells counted from zero.
+  x: number = 0;
+  y: number = 0;
+  button: number = -1;
+  action: string = "";
+  wheel: number = 0;
+  // Resize.
+  cols: number = 0;
+  rows: number = 0;
+  // Focus.
+  focused: boolean = false;
+  // The bytes this event came from, for a program that needs to forward them.
+  raw: string = "";
+
+  static makeKey(name: string, ctrl: boolean, alt: boolean, shift: boolean): Event {
+    const event = new Event();
+    event.kind = EventKind.Key;
+    event.name = name;
+    event.ctrl = ctrl;
+    event.alt = alt;
+    event.shift = shift;
+    return event;
+  }
+
+  static makeText(text: string, shift: boolean, paste: boolean): Event {
+    const event = new Event();
+    event.kind = paste ? EventKind.Paste : EventKind.Text;
+    event.text = text;
+    event.shift = shift;
+    return event;
+  }
+
+  static makeMouse(x: number, y: number, button: number, action: string, wheel: number): Event {
+    const event = new Event();
+    event.kind = EventKind.Mouse;
+    event.name = "mouse";
+    event.x = x;
+    event.y = y;
+    event.button = button;
+    event.action = action;
+    event.wheel = wheel;
+    return event;
+  }
+
+  static makeResize(cols: number, rows: number): Event {
+    const event = new Event();
+    event.kind = EventKind.Resize;
+    event.cols = cols;
+    event.rows = rows;
+    return event;
+  }
+
+  static makeFocus(focused: boolean): Event {
+    const event = new Event();
+    event.kind = EventKind.Focus;
+    event.focused = focused;
+    return event;
+  }
+
+  get isTyping(): boolean {
+    return this.kind === EventKind.Text || this.kind === EventKind.Paste;
+  }
+
+  toString(): string {
+    if (this.kind === EventKind.Text) return "text(" + this.text + ")";
+    if (this.kind === EventKind.Paste) return "paste(" + String(this.text.length) + " chars)";
+    if (this.kind === EventKind.Mouse) return "mouse(" + this.action + " " + String(this.button) + " " + String(this.x) + "," + String(this.y) + ")";
+    if (this.kind === EventKind.Resize) return "resize(" + String(this.cols) + "x" + String(this.rows) + ")";
+    if (this.kind === EventKind.Focus) return this.focused ? "focus(in)" : "focus(out)";
+    return "key(" + this.name + modifiersOf(this.ctrl, this.alt, this.shift) + ")";
+  }
+}
+
+fn modifiersOf(ctrl: boolean, alt: boolean, shift: boolean): string {
+  let out = "";
+  if (ctrl) out += "+ctrl";
+  if (alt) out += "+alt";
+  if (shift) out += "+shift";
+  return out;
+}
+
+// Kitty's functional keys: the code points above the BMP that stand for keys
+// that have no character. The names are the ones the rest of the package uses.
+fn kittyName(code: number): string {
+  switch (code) {
+    case 9:
+      return "tab";
+    case 13:
+      return "return";
+    case 27:
+      return "escape";
+    case 127:
+      return "backspace";
+    case 57344:
+      return "escape";
+    case 57345:
+      return "return";
+    case 57346:
+      return "tab";
+    case 57347:
+      return "backspace";
+    case 57348:
+      return "insert";
+    case 57349:
+      return "delete";
+    case 57350:
+      return "left";
+    case 57351:
+      return "right";
+    case 57352:
+      return "up";
+    case 57353:
+      return "down";
+    case 57354:
+      return "pageup";
+    case 57355:
+      return "pagedown";
+    case 57356:
+      return "home";
+    case 57357:
+      return "end";
+    case 57364:
+      return "f1";
+    case 57365:
+      return "f2";
+    case 57366:
+      return "f3";
+    case 57367:
+      return "f4";
+    case 57368:
+      return "f5";
+    case 57369:
+      return "f6";
+    case 57370:
+      return "f7";
+    case 57371:
+      return "f8";
+    case 57372:
+      return "f9";
+    case 57373:
+      return "f10";
+    case 57374:
+      return "f11";
+    case 57375:
+      return "f12";
+    case 57414:
+      return "return";
+    case 57417:
+      return "tab";
+    case 57441:
+      return "escape";
+    case 57442:
+      return "backspace";
+    case 57440:
+      return "space";
+    default:
+      break;
+  }
+  return "";
+}
+
+const PASTE_START: string = "\x1b[200~";
+const PASTE_END: string = "\x1b[201~";
+
+// Modifiers travel as one past a bitfield: 1 shift, 2 alt, 4 ctrl, and the rest
+// beyond what a key event here reports.
+fn modifierBits(value: number): number {
+  return value - 1;
+}
+
+// `CSI <code> ; <mods> [; <event>] u` — one key of the Kitty keyboard protocol.
+fn parseKitty(raw: string): Event | null {
+  const body = raw.slice(2, raw.length - 1);
+  const parts = body.split(";");
+  if (parts.length === 0) return null;
+  const codeBits = parts[0].split(":");
+  const base = parseInt(codeBits[0], 10);
+  if (base !== base) return null;
+  let alternate = "";
+  if (codeBits.length > 1) {
+    const shifted = parseInt(codeBits[1], 10);
+    if (shifted === shifted && shifted > 0) alternate = String.fromCodePoint(shifted);
+  }
+  // The modifiers and the event type share one field — `5:3` is ctrl with a
+  // release — and a terminal that sends the type as its own field is handled
+  // too, because both spellings are in the wild.
+  let mods = 0;
+  let eventType = 1;
+  if (parts.length > 1) {
+    const modBits = parts[1].split(":");
+    mods = modifierBits(parseInt(modBits[0], 10));
+    if (modBits.length > 1) {
+      const value = parseInt(modBits[1], 10);
+      if (value === value) eventType = value;
+    }
+  }
+  if (mods !== mods) mods = 0;
+  if (parts.length > 2) {
+    const value = parseInt(parts[2], 10);
+    if (value === value) eventType = value;
+  }
+  const ctrl = (mods & 4) !== 0;
+  const alt = (mods & 2) !== 0;
+  const shift = (mods & 1) !== 0;
+
+  const named = kittyName(base);
+  if (named !== "") {
+    const event = Event.makeKey(named, ctrl, alt, shift);
+    event.raw = raw;
+    event.repeat = eventType === 2;
+    event.release = eventType === 3;
+    return event;
+  }
+  if (base === 32) {
+    if (ctrl || alt) {
+      const event = Event.makeKey("space", ctrl, alt, shift);
+      event.raw = raw;
+      return event;
+    }
+    const event = Event.makeText(" ", shift, false);
+    event.raw = raw;
+    return event;
+  }
+  if (base < 32) {
+    // A control code point with a modifier of its own: ctrl-i is a key, not text.
+    const event = Event.makeKey(String.fromCodePoint(base + 96), ctrl, alt, shift);
+    event.raw = raw;
+    return event;
+  }
+  // A character with a modifier is a key chord (ctrl-a, alt-x); a character with
+  // no modifier, or shift alone, is text.
+  if (ctrl || alt) {
+    const event = Event.makeKey(alternate !== "" ? alternate : String.fromCodePoint(base), ctrl, alt, shift);
+    event.raw = raw;
+    event.repeat = eventType === 2;
+    event.release = eventType === 3;
+    return event;
+  }
+  const text = alternate !== "" ? alternate : String.fromCodePoint(base);
+  const event = Event.makeText(text, shift, false);
+  event.raw = raw;
+  return event;
+}
+
+// A pointer report in the SGR form: `CSI < b ; x ; y M` for a press,
+// `m` for a release. The low two bits of `b` are the button, 32 says the
+// pointer moved, 64 says the wheel, and the modifier bits ride on top.
+fn parseMouseSgr(raw: string): Event | null {
+  const body = raw.slice(3, raw.length - 1);
+  const parts = body.split(";");
+  if (parts.length < 3) return null;
+  const bits = parseInt(parts[0], 10);
+  const x = parseInt(parts[1], 10);
+  const y = parseInt(parts[2], 10);
+  if (bits !== bits || x !== x || y !== y) return null;
+  const pressed = raw.endsWith("M");
+  const ctrl = (bits & 16) !== 0;
+  const alt = (bits & 8) !== 0;
+  const shift = (bits & 4) !== 0;
+  const moved = (bits & 32) !== 0;
+  const wheelBit = (bits & 64) !== 0;
+  const button = bits & 3;
+  let event: Event;
+  if (wheelBit) {
+    const direction = button === 0 ? 1 : -1;
+    event = Event.makeMouse(x - 1, y - 1, button, "wheel", direction);
+  } else if (moved) {
+    event = Event.makeMouse(x - 1, y - 1, button, "move", 0);
+  } else {
+    event = Event.makeMouse(x - 1, y - 1, button, pressed ? "press" : "release", 0);
+  }
+  event.ctrl = ctrl;
+  event.alt = alt;
+  event.shift = shift;
+  event.raw = raw;
+  return event;
+}
+
+// One complete sequence, or null when the bytes are something else. Only the
+// sequences `tui` does not name arrive here; a key it already named carries its
+// name, and `Input.ingest` uses that.
+export fn parseSequence(raw: string): Event | null {
+  if (raw === PASTE_START || raw === PASTE_END) return null;
+  if (raw === "\x1b[I") return Event.makeFocus(true);
+  if (raw === "\x1b[O") return Event.makeFocus(false);
+  if (raw.startsWith("\x1b[<")) return parseMouseSgr(raw);
+  if (raw.startsWith("\x1b[") && raw.endsWith("u") && raw.length > 3) return parseKitty(raw);
+  return null;
+}
+
+// Holds the state a paste needs — the bytes between its two markers are one
+// event, however many reads they arrive in — and turns `tui`'s events into
+// bell's.
+export class Input {
+  inPaste: boolean = false;
+  pasteText: string = "";
+  kitty: boolean = false;
+  // Bytes of a sequence that has not finished arriving, kept for a caller that
+  // feeds raw bytes rather than `tui` events.
+  pending: string = "";
+  dropped: number = 0;
+
+  // One event from `tui`, and whatever events it turns into: a paste's opening
+  // marker starts collecting, its content is collected, its closing marker ends
+  // it, and nothing reaches the caller until it ends.
+  ingest(rawEvent: any): Event[] {
+    const out: Event[] = [];
+    const name: string = String(rawEvent.name);
+    const raw: string = String(rawEvent.raw);
+    if (this.inPaste) {
+      if (raw === PASTE_END) {
+        this.inPaste = false;
+        const event = Event.makeText(this.pasteText, false, true);
+        this.pasteText = "";
+        out.push(event);
+        return out;
+      }
+      if (raw === PASTE_START) return out;
+      this.pasteText += pasteChunk(rawEvent);
+      return out;
+    }
+    if (raw === PASTE_START) {
+      this.inPaste = true;
+      this.pasteText = "";
+      return out;
+    }
+    if (name === "unknown" || raw.startsWith("\x1b[<") || raw === "\x1b[I" || raw === "\x1b[O") {
+      const parsed = parseSequence(raw);
+      if (parsed !== null) {
+        out.push(parsed);
+        return out;
+      }
+      // A report this package has no meaning for (a device-attribute answer, a
+      // mode report): dropped on purpose, and counted so a program can see it.
+      this.dropped++;
+      return out;
+    }
+    if (name === "mouse") {
+      const x = Number(rawEvent.x) - 1;
+      const y = Number(rawEvent.y) - 1;
+      const button = Number(rawEvent.button);
+      const pressed = rawEvent.pressed === true;
+      let event: Event;
+      if (button >= 64) {
+        event = Event.makeMouse(x, y, button - 64, "wheel", button === 64 ? 1 : -1);
+      } else if (button >= 32) {
+        event = Event.makeMouse(x, y, button - 32, "move", 0);
+      } else {
+        event = Event.makeMouse(x, y, button, pressed ? "press" : "release", 0);
+      }
+      event.ctrl = rawEvent.ctrl === true;
+      event.alt = rawEvent.meta === true;
+      event.shift = rawEvent.shift === true;
+      event.raw = raw;
+      out.push(event);
+      return out;
+    }
+    out.push(this.keyEvent(name, raw, rawEvent));
+    return out;
+  }
+
+  // Everything a run of `tui.key` answers, as bell events.
+  drain(): Event[] {
+    const out: Event[] = [];
+    for (;;) {
+      const next: any = tui.key(0);
+      if (next === null) break;
+      const events = this.ingest(next);
+      for (const event of events) out.push(event);
+    }
+    return out;
+  }
+
+  private keyEvent(name: string, raw: string, rawEvent: any): Event {
+    const ctrl = rawEvent.ctrl === true;
+    const alt = rawEvent.meta === true;
+    const shift = rawEvent.shift === true;
+    if (name === "space") {
+      if (ctrl || alt) {
+        const event = Event.makeKey("space", ctrl, alt, shift);
+        event.raw = raw;
+        return event;
+      }
+      const event = Event.makeText(" ", shift, false);
+      event.raw = raw;
+      return event;
+    }
+    if (name === "tab" || name === "return" || name === "backspace" || name === "escape") {
+      const event = Event.makeKey(name, ctrl, alt, shift);
+      event.raw = raw;
+      return event;
+    }
+    const isCharacter = name.length > 0 && !isNamedKey(name);
+    if (isCharacter && !ctrl && !alt) {
+      const event = Event.makeText(name, shift, false);
+      event.raw = raw;
+      return event;
+    }
+    const event = Event.makeKey(name, ctrl, alt, shift);
+    event.raw = raw;
+    return event;
+  }
+}
+
+fn isNamedKey(name: string): boolean {
+  switch (name) {
+    case "up":
+    case "down":
+    case "left":
+    case "right":
+    case "home":
+    case "end":
+    case "insert":
+    case "delete":
+    case "pageup":
+    case "pagedown":
+    case "f1":
+    case "f2":
+    case "f3":
+    case "f4":
+    case "f5":
+    case "f6":
+    case "f7":
+    case "f8":
+    case "f9":
+    case "f10":
+    case "f11":
+    case "f12":
+      return true;
+    default:
+      break;
+  }
+  return false;
+}
+
+// What one `tui` event contributes to a paste: its text, or the character a key
+// stands for — a pasted newline arrives as a return key, and a pasted tab as a
+// tab key.
+fn pasteChunk(rawEvent: any): string {
+  const name: string = String(rawEvent.name);
+  const raw: string = String(rawEvent.raw);
+  if (name === "unknown") return raw;
+  if (name === "return") return "\n";
+  if (name === "tab") return "\t";
+  if (name === "space") return " ";
+  if (name === "backspace") return "\x7f";
+  if (name === "escape") return "\x1b";
+  return raw;
+}

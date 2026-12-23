@@ -1,0 +1,61 @@
+// Bracketed paste: everything between the markers is one event, however many
+// reads it arrives in, and the keys inside it never reach a widget as keys.
+
+import { Input, EventKind } from "../../src/input.tdm";
+
+fn collect(input: Input): any[] {
+  const out: any[] = [];
+  for (;;) {
+    const next: any = tui.key(0);
+    if (next === null) break;
+    const events = input.ingest(next);
+    for (const event of events) out.push(event);
+  }
+  return out;
+}
+
+const input = new Input();
+
+// A paste with a newline and a tab in it: the newline arrives as a return key
+// and the tab as a tab key, and both belong to the text.
+tui.feed("\x1b[200~hello\nworld\tend\x1b[201~");
+const events = collect(input);
+assert(events.length === 1, "one event for the whole paste, got " + String(events.length));
+assert(events[0].kind === EventKind.Paste, "it is a paste");
+assert(events[0].text === "hello\nworld\tend", "the text is exact, got [" + events[0].text + "]");
+
+// The same paste split across three reads is still one event: a fragment of a
+// sequence is not a character.
+const split = new Input();
+tui.feed("\x1b[200~one ");
+const first = collect(split);
+assert(first.length === 0, "a paste in progress reports nothing yet");
+tui.feed("two");
+const second = collect(split);
+assert(second.length === 0, "still nothing while it is open");
+tui.feed(" three\x1b[201~");
+const third = collect(split);
+assert(
+  third.length === 1 && third[0].text === "one two three",
+  "the whole paste arrives once it closes, got [" + (third[0] ? third[0].text : "") + "]"
+);
+
+// Typing after a paste is typing again.
+tui.feed("z");
+const after = collect(input);
+assert(
+  after.length === 1 && after[0].kind === EventKind.Text && after[0].text === "z",
+  "typing resumes after the paste"
+);
+
+// A paste of plain text with no control characters is still a paste, not text.
+const plain = new Input();
+tui.feed("\x1b[200~abc\x1b[201~");
+const plainEvents = collect(plain);
+assert(
+  plainEvents.length === 1 && plainEvents[0].kind === EventKind.Paste,
+  "a plain paste is a paste"
+);
+assert(plainEvents[0].text === "abc", "its text");
+
+println("0007-paste ok");

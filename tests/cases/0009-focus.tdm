@@ -1,0 +1,26 @@
+// Focus reporting: a terminal tells a program when its window was left, so the
+// program can stop animating and stop asking for frames it cannot show.
+
+import { Input, EventKind, Event } from "../../src/input.tdm";
+
+fn eventsFor(bytes: string): any[] {
+  tui.feed(bytes);
+  const input = new Input();
+  return input.drain();
+}
+
+const entered = eventsFor("\x1b[I");
+assert(entered.length === 1, "one event for a focus report");
+assert(entered[0].kind === EventKind.Focus, "it is a focus event");
+assert(entered[0].focused === true, "CSI I is focus in");
+
+const left = eventsFor("\x1b[O");
+assert(left[0].kind === EventKind.Focus && left[0].focused === false, "CSI O is focus out");
+
+// A resize is an event too, so a widget can lay itself out again without the
+// application telling it separately.
+const resized = Event.makeResize(100, 30);
+assert(resized.kind === EventKind.Resize, "a resize is its own kind");
+assert(resized.cols === 100 && resized.rows === 30, "it carries the new size");
+
+println("0009-focus ok");

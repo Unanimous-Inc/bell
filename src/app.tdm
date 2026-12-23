@@ -13,6 +13,7 @@
 import { Screen } from "./render.tdm";
 import { Terminal, TerminalOptions } from "./term.tdm";
 import { ColorMode } from "./color.tdm";
+import { Event, EventKind, Input } from "./input.tdm";
 
 export interface AppOptions {
   fps?: number;
@@ -57,12 +58,20 @@ export class App {
   lastBytes: number = 0;
   // A handler that draws the frame into `screen.buf`. It runs inside `paint`.
   onFrame: ((app: App) => void) | null = null;
-  // Answers true when it consumed the key. Tested before the default bindings.
-  onKey: ((app: App, event: any) => boolean) | null = null;
+  // Answers true when it consumed the event. Every event passes through here
+  // first, keys and text and pointer alike.
+  onEvent: ((app: App, event: Event) => boolean) | null = null;
+  // Keys and text only, for a program that does not care about the pointer.
+  onKey: ((app: App, event: Event) => boolean) | null = null;
+  onMouse: ((app: App, event: Event) => boolean) | null = null;
+  onPaste: ((app: App, event: Event) => boolean) | null = null;
+  onFocus: ((app: App, event: Event) => boolean) | null = null;
   onResize: ((app: App, cols: number, rows: number) => void) | null = null;
   // Ctrl-C leaves the loop unless the program replaced the binding.
   quitOnCtrlC: boolean = true;
   timers: Timer[] = [];
+  input: Input = new Input();
+  lastEvent: Event | null = null;
   private nextTimerId: number = 1;
   private nextPaintAt: number = 0;
 
@@ -134,15 +143,15 @@ export class App {
       while (this.running) {
         const before = nowMs();
         const wait = this.waitMs(before);
-        const event: any = tui.key(wait);
-        if (event !== null) {
-          this.handleEvent(event);
+        const raw: any = tui.key(wait);
+        if (raw !== null) {
+          this.ingest(raw);
           // Drain whatever else is already buffered, without waiting: typing
           // faster than a frame must not leave the loop a key behind.
           for (let i = 0; i < 64; i++) {
             const more: any = tui.key(0);
             if (more === null) break;
-            this.handleEvent(more);
+            this.ingest(more);
           }
         }
         this.runDueTimers();
@@ -150,6 +159,7 @@ export class App {
           this.screen.resize(this.term.cols, this.term.rows);
           const resized = this.onResize;
           if (resized !== null) resized(this, this.term.cols, this.term.rows);
+          this.dispatch(Event.makeResize(this.term.cols, this.term.rows));
           this.dirty = true;
         }
         const now = nowMs();
@@ -178,19 +188,40 @@ export class App {
     return wait;
   }
 
-  private handleEvent(event: any): void {
-    const name: string = String(event.name);
-    if (name === "mouse" && event.pressed === false) {
-      // A release is the same event with its button: the widgets decide what
-      // that means, and this layer only routes.
-    }
-    if (name === "c" && event.ctrl === true && this.quitOnCtrlC) {
+  // The bytes behind one `tui` event, as whatever bell events they mean: a paste
+  // costs one event for all of it, and a Kitty key that `tui` could not name
+  // arrives here as the key it is.
+  ingest(raw: any): void {
+    const events = this.input.ingest(raw);
+    for (const event of events) this.dispatch(event);
+  }
+
+  dispatch(event: Event): void {
+    this.lastEvent = event;
+    if (event.kind === EventKind.Key && event.name === "c" && event.ctrl && this.quitOnCtrlC) {
       this.running = false;
       return;
     }
-    const handle = this.onKey;
-    if (handle !== null) {
-      if (handle(this, event)) return;
+    const all = this.onEvent;
+    if (all !== null && all(this, event)) return;
+    if (event.kind === EventKind.Resize) return;
+    const keyed = this.onKey;
+    if (keyed !== null && (event.kind === EventKind.Key || event.kind === EventKind.Text)) {
+      if (keyed(this, event)) return;
+    }
+    if (event.kind === EventKind.Mouse) {
+      const pointer = this.onMouse;
+      if (pointer !== null && pointer(this, event)) return;
+      return;
+    }
+    if (event.kind === EventKind.Paste) {
+      const pasted = this.onPaste;
+      if (pasted !== null && pasted(this, event)) return;
+      return;
+    }
+    if (event.kind === EventKind.Focus) {
+      const focused = this.onFocus;
+      if (focused !== null && focused(this, event)) return;
     }
   }
 

@@ -56,3 +56,4 @@ export {
 from "./color.tdm";
 export { charWidth, textWidth, clip, clipWithEllipsis, padTo, spaces, codePoints } from "./width.tdm";
 export { Style } from "./color.tdm";
+export { Event, EventKind, Input, parseSequence } from "./input.tdm";
