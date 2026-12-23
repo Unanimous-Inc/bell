@@ -6,6 +6,8 @@ of widgets, a focus ring, and a loop that draws when something changed.
 
 A bicycle bell, because the bikes are tandem.
 
+**Docs status:** documents bell against Tandem 4.12.1, checked at `a3879cd`.
+
 ```tandem
 import { App, rgb, ATTR_BOLD } from "bell/src/main.tdm";
 
