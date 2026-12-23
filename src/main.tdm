@@ -57,3 +57,19 @@ from "./color.tdm";
 export { charWidth, textWidth, clip, clipWithEllipsis, padTo, spaces, codePoints } from "./width.tdm";
 export { Style } from "./color.tdm";
 export { Event, EventKind, Input, parseSequence } from "./input.tdm";
+export {
+  Axis,
+  Align,
+  Edges,
+  Size,
+  SizeKind,
+  fixed,
+  flex,
+  fit,
+  distribute,
+  arrange,
+  place,
+  inset,
+  wrappedLines }
+from "./layout.tdm";
+export { Widget, Frame, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";

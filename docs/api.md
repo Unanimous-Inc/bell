@@ -51,6 +51,34 @@ terminal. A runtime panic is the one path Tandem code cannot hook, and the
 runtime's own restore covers the alternate screen, the cursor, raw mode and the
 pointer there.
 
+## Layout (`src/layout.tdm`)
+
+| Call | What it does |
+|---|---|
+| `fixed(cells)`, `flex(weight?)`, `fit()` | The three sizes. |
+| `new Size(kind?, value?)` | `SizeKind.Fixed`, `.Flex`, `.Fit`. |
+| `new Edges(top?, right?, bottom?, left?)` | `Edges.all(n)`, `Edges.symmetric(h, v?)`, `.horizontal`, `.vertical`. |
+| `distribute(total, sizes, gap, measured)` | The lengths a list of sizes takes; the parts add up to the whole. |
+| `arrange(rect, axis, sizes, gap, measured)` | The rectangles those lengths make, in order. |
+| `place(rect, w, h, hAlign, vAlign)` | A box inside a rectangle, by alignment. `Stretch` takes the rectangle. |
+| `inset(rect, edges)` | The rectangle with edges taken off, never negative. |
+| `wrappedLines(text, cols)` | How text wraps: at spaces, breaking a word longer than the line, keeping blank lines. |
+| `Axis`, `Align` | `Row`/`Column`, `Start`/`Center`/`End`/`Stretch`. |
+
+## Widgets (`src/widget.tdm`)
+
+A widget has a `rect`, a `margin`, `measure(maxW, maxH)` answering `[w, h]`,
+`layout(rect)`, `render(buf)` and `handle(event)`, plus `focusable`,
+`contains(x, y)` and `bounds`.
+
+| Widget | What it does |
+|---|---|
+| `Text(text, style)` | Wraps, clips when `wrap` is off, and aligns inside its width (`align`). |
+| `Panel(child?)` | A border (`border`, `borderStyle`, `title`), padding (`padded`), an optional background (`fillStyle`), and its child placed by `align`/`valign`. `contentRect()` is what the child got. |
+| `Stack(axis)` | Children with sizes: `add(child, size)`, `gap`, `align`. Clicks route to the child whose rectangle holds the point. `leaves()` walks them in order. |
+| `Spacer()` | Empty space that a layout can size. |
+| `Divider(style)` | A horizontal rule, with an optional `label`. |
+
 ## Events (`src/input.tdm`)
 
 An `Event` has `kind` (`EventKind`), and then only the fields its kind uses:

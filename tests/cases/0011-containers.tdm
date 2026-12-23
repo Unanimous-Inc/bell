@@ -1,0 +1,108 @@
+// Containers: a stack arranges its children, a panel frames one, and the
+// rectangles fall out of the screen size rather than being computed by hand.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Style } from "../../src/color.tdm";
+import { Axis, Align, Edges, fixed, flex, fit } from "../../src/layout.tdm";
+import { Widget, Text, Panel, Stack, Divider } from "../../src/widget.tdm";
+
+// A column: a header one row tall, a body that takes the rest, a footer one row.
+const header = new Text("header");
+const body = new Panel(new Text("body"));
+const footer = new Text("footer");
+const column = new Stack(Axis.Column);
+column.add(header, fixed(1));
+column.add(body, flex());
+column.add(footer, fixed(1));
+column.layout(new Rect(0, 0, 40, 10));
+assert(header.rect.h === 1, "the header is one row, got " + String(header.rect.h));
+assert(
+  body.rect.y === 1 && body.rect.h === 8,
+  "the body takes the rest, got y=" + String(body.rect.y) + " h=" + String(body.rect.h)
+);
+assert(footer.rect.y === 9 && footer.rect.h === 1, "the footer is the last row");
+
+// A panel frames its child: one cell of border, and whatever padding it was
+// given, taken off before the child sees the rectangle.
+const padded = new Panel(new Text("inside"));
+padded.padded = Edges.symmetric(2, 1);
+padded.layout(new Rect(0, 0, 20, 6));
+assert(
+  padded.contentRect().x === 3 && padded.contentRect().y === 2,
+  "border and padding come off, got " + String(padded.contentRect().x) + "," + String(padded.contentRect().y)
+);
+assert(
+  padded.contentRect().w === 14 && padded.contentRect().h === 2,
+  "the child's room, got " + String(padded.contentRect().w) + "x" + String(padded.contentRect().h)
+);
+
+// A panel with no child still draws and measures as its frame.
+const empty = new Panel();
+empty.layout(new Rect(0, 0, 8, 4));
+assert(empty.contentRect().w === 6 && empty.contentRect().h === 2, "an empty panel's inside");
+
+// A row inside a column inside the screen: every rectangle is inside its
+// parent's, and the sum is exact at every level.
+const sidebar = new Panel(new Text("side"));
+const main = new Panel(new Text("main"));
+const middle = new Stack(Axis.Row);
+middle.add(sidebar, fixed(10));
+middle.add(main, flex());
+const page = new Stack(Axis.Column);
+page.add(header, fixed(1));
+page.add(middle, flex());
+page.add(new Divider(), fit());
+page.layout(new Rect(0, 0, 30, 8));
+assert(
+  sidebar.rect.x === 0 && sidebar.rect.w === 10,
+  "the sidebar is ten wide, got " + String(sidebar.rect.w)
+);
+assert(
+  main.rect.x === 10 && main.rect.w === 20,
+  "the main pane takes the rest, got x=" + String(main.rect.x) + " w=" + String(main.rect.w)
+);
+assert(
+  middle.rect.h + 1 + 1 === 8,
+  "header, middle and divider fill the height, got " + String(middle.rect.h)
+);
+
+// Text measures what it is, wraps to the width it gets, and aligns.
+const text = new Text("the quick brown fox jumps");
+text.layout(new Rect(0, 0, 10, 4));
+const buf = new Buffer(10, 4);
+text.render(buf);
+const lines = buf.lines();
+assert(lines[0].trimEnd() === "the quick", "the first wrapped line: [" + lines[0] + "]");
+assert(lines[1].trimEnd() === "brown fox", "the second: [" + lines[1] + "]");
+assert(lines[2].trimEnd() === "jumps", "the third: [" + lines[2] + "]");
+
+const centred = new Text("mid");
+centred.align = Align.Center;
+centred.layout(new Rect(0, 0, 9, 1));
+const centredBuf = new Buffer(9, 1);
+centred.render(centredBuf);
+assert(centredBuf.lines()[0] === "   mid   ", "centred text, got [" + centredBuf.lines()[0] + "]");
+
+// A terminal too small for the layout gets zeroed rectangles, never negatives
+// and never a panic.
+const tinyPage = new Stack(Axis.Column);
+const tinyHeader = new Panel(new Text("h"));
+tinyPage.add(tinyHeader, fixed(5));
+tinyPage.add(new Panel(new Text("b")), flex());
+tinyPage.layout(new Rect(1, 1, 4, 2));
+assert(tinyHeader.rect.w >= 0 && tinyHeader.rect.h >= 0, "no negative rectangle");
+
+// A pointer event lands on the widget whose rectangle holds it, and not on the
+// one next door.
+const leftPane = new Panel(new Text("left"));
+const rightPane = new Panel(new Text("right"));
+const row = new Stack(Axis.Row);
+row.add(leftPane, fixed(10));
+row.add(rightPane, flex());
+row.layout(new Rect(0, 0, 20, 4));
+const inside = leftPane.contains(5, 2);
+const outside = leftPane.contains(15, 2);
+assert(inside === true, "the left pane holds column 5");
+assert(outside === false, "and not column 15");
+
+println("0011-containers ok");
