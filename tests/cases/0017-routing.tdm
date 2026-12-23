@@ -1,0 +1,53 @@
+// Keyboard focus: a key goes to the focused widget and to no other. A container
+// routes the pointer, not the keyboard — a field that does not have the focus
+// must not type when another control is being used.
+
+import { Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { Widget, Text, Panel, Stack } from "../../src/widget.tdm";
+import { InputField } from "../../src/inputfield.tdm";
+import { FocusRing } from "../../src/focus.tdm";
+import { leavesOf } from "../../src/overlay.tdm";
+import { Axis, fixed, flex } from "../../src/layout.tdm";
+
+const first = new InputField("one");
+const second = new InputField("two");
+const column = new Stack(Axis.Column);
+column.add(first, fixed(1));
+column.add(second, fixed(1));
+column.layout(new Rect(0, 0, 30, 10));
+
+const ring = new FocusRing(leavesOf(column));
+ring.focus(second);
+assert(ring.current === second, "the second field holds the focus");
+
+// The container is asked directly: a key is not its business, so it refuses,
+// and only the focused widget sees the text.
+const typed = Event.makeText("!", false, false);
+assert(column.handle(typed) === false, "a stack does not route a key");
+assert(second.handle(typed) === true, "the focused field takes it");
+assert(second.value === "two!", "the focused field typed, got " + second.value);
+assert(first.value === "one", "the other field did not type, got " + first.value);
+
+// A panel around the stack behaves the same way.
+const panel = new Panel(column);
+panel.layout(new Rect(0, 0, 30, 10));
+assert(panel.handle(Event.makeText("?", false, false)) === false, "a panel does not route a key");
+assert(first.value === "one", "still untouched");
+
+// The pointer still routes: a click inside the second field reaches it.
+const wrapped = new Panel(column);
+wrapped.layout(new Rect(0, 0, 30, 10));
+// The panel puts the stack one column in, so the screen column 3 is the second
+// column of the field's text.
+const click = Event.makeMouse(3, 2, 0, "press", 0);
+assert(wrapped.handle(click) === true, "the click reached the field");
+assert(second.cursor === 1, "the click moved the cursor, got " + String(second.cursor));
+assert(first.cursor === 3, "the other field's cursor stayed put, got " + String(first.cursor));
+
+// A text widget never takes a key.
+const label = new Text("a label");
+label.layout(new Rect(0, 0, 10, 1));
+assert(label.handle(Event.makeText("x", false, false)) === false, "a label takes no keys");
+
+println("0017-routing ok");

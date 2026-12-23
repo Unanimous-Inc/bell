@@ -114,6 +114,42 @@ hooks), `Tabs`, `Spinner`, `ProgressBar`, `LogPane`, `Modal`, `Confirm`,
 `Toast`, on top of `Text`, `Panel`, `Stack`, `Spacer` and `Divider`. A `Theme`
 sets every widget's colours at once.
 
+## Examples
+
+Four complete programs, each built and run the way a person would:
+
+```sh
+tandem build examples/file-browser -o /tmp/files && /tmp/files   # or: tandem run examples/file-browser
+tandem build examples/form         -o /tmp/form  && /tmp/form
+tandem build examples/live-table   -o /tmp/table && /tmp/table
+tandem build examples/frametime    -o /tmp/time  && /tmp/time
+```
+
+- **file-browser** — a directory in a `ListView` beside a panel that previews
+  the selection: type, size, path, the first lines of a text file or the head of
+  a directory. `/` opens a filter field, return descends, backspace goes up, and
+  the key that has a meaning for the whole program is claimed before the
+  focused widget sees it.
+
+- **form** — two `InputField`s, a `Tabs` row for the role, a checkbox and a
+  note, with validation on submit: a bad address keeps the form open, marks the
+  field and shows the reason, and a good one fills the panel that says what
+  would be sent. Tab and shift-tab walk the ring, space toggles, return
+  submits.
+
+- **live-table** — a table of four services whose latency and error rate move
+  every 400 ms while a spinner turns and a `ProgressBar` shows the window: a
+  timer that asks for a frame, sorting the program owns, a paused feed, no
+  redraw at all when nothing changed.
+
+- **frametime** — a progress bar animated at a fixed rate with a settled frame
+  budget, measuring every frame from before the layout to after the write. It
+  prints the frame count, the mean, the p95 and the worst frame when you press
+  `q`; `docs/frame-timings.md` records what it measured on a real terminal.
+
+The captures in `docs/frames/` come from `tools/ptyrun.py` driving the built
+binaries in a pty, so each frame is what the program actually drew.
+
 ## Focus
 
 Focus is a ring over the focusable widgets in the order a screen declares them:
@@ -141,7 +177,7 @@ landed.
 | 2 | input: keys and modifiers, Kitty keyboard protocol, text, mouse, wheel, paste, resize, focus | landed |
 | 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | landed |
 | 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | landed |
-| 5 | the three example applications, their captures, frame timings, `docs/api.md` | next |
+| 5 | the four example applications, their captures, frame timings, `docs/api.md` | landed |
 
 ## Use it
 
@@ -208,6 +244,7 @@ tandem build examples/cells -o /tmp/cells
 python3 tools/ptyrun.py --cols 100 --rows 30 --out /tmp/frames.json \
     --step '400:' --label start --step '300:q' -- /tmp/cells
 python3 tools/frames.py /tmp/frames.json -o /tmp/frames.html
+python3 tools/render_png.py /tmp/frames.json --out-dir docs/frames --prefix cells
 ```
 
 ## Design notes

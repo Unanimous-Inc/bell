@@ -87,8 +87,10 @@ export class Modal extends Widget {
     if (current !== null) {
       if (current.handle(event)) return true;
     }
+    // The pointer may hit-test the body; a key belongs to the focused widget and
+    // to nothing else in the dialog.
     const body = this.body;
-    if (body !== null && body.handle(event)) return true;
+    if (event.kind === EventKind.Mouse && body !== null && body.handle(event)) return true;
     return true;
   }
 
