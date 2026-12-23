@@ -1,0 +1,33 @@
+// Inline hyperlinks: a cell can carry a URL, and the writer opens and closes
+// the OSC 8 sequence around the run of cells that share it.
+
+import { Screen } from "../../src/render.tdm";
+import { ColorMode, Style } from "../../src/color.tdm";
+
+const screen = new Screen(20, 1, ColorMode.None);
+screen.buf.setStyled(0, 0, "tandem", Style.plain().withLink("https://tandem.dev"));
+screen.buf.set(7, 0, " plain");
+const frame = screen.render();
+assert(
+  frame.includes("\x1b]8;;https://tandem.dev\x1b\\"),
+  "the link is opened, got [" + frame + "]"
+);
+assert(frame.includes("tandem"), "the linked text is written");
+assert(frame.includes("\x1b]8;;\x1b\\"), "the link is closed again");
+
+// A frame with no link writes no OSC at all: the sequence is not decoration.
+const plain = new Screen(5, 1, ColorMode.None);
+plain.buf.set(0, 0, "abc");
+assert(!plain.render().includes("\x1b]8;"), "no link, no OSC");
+
+// The same link on two neighbouring cells is one open sequence, not two.
+const twice = new Screen(10, 1, ColorMode.None);
+twice.buf.setStyled(0, 0, "ab", Style.plain().withLink("https://x.dev"));
+twice.buf.setStyled(2, 0, "cd", Style.plain().withLink("https://x.dev"));
+const joined = twice.render();
+assert(
+  joined.split("\x1b]8;;https://x.dev\x1b\\").length - 1 === 1,
+  "one open for a run of linked cells"
+);
+
+println("0005-links ok");

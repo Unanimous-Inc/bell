@@ -6,7 +6,151 @@ of widgets, a focus ring, and a loop that draws when something changed.
 
 A bicycle bell, because the bikes are tandem.
 
-Written in Tandem. Depends on no C library: the escape sequences are the
-library.
+```tandem
+import { App, rgb, ATTR_BOLD } from "bell/src/main.tdm";
+
+const app = new App();
+
+app.onFrame = (a: App): void => {
+  a.screen.buf.set(1, 1, "hello from bell", rgb(120, 200, 255), -1, ATTR_BOLD);
+};
+
+app.onKey = (a: App, event: any): boolean => {
+  if (event.name === "q") { a.quit(); return true; }
+  return false;
+};
+
+app.run();
+```
+
+bell is written in Tandem and depends on no C library: raw mode and the
+alternate screen come from the language's own `tui` host object, and every
+escape sequence above that — cursor addressing, colour, mouse reporting,
+bracketed paste, focus, the Kitty keyboard protocol — is written by this
+package. Nothing is linked, nothing is vendored, and nothing is negotiated
+through a native dependency.
+
+## What a frame is
+
+A frame is a grid of cells. Each cell holds one code point (with any combining
+marks riding on it), a foreground colour, a background colour, an attribute
+set and an optional hyperlink. A wide glyph owns two cells; the second is a
+continuation that never draws.
+
+`Screen.render()` compares that grid against the frame the terminal already has
+and writes only what changed: one cursor move per run of changed cells, then the
+cells. A frame that changed nothing is the empty string — an idle program is
+silent, not a repaint every 16 ms.
+
+```tandem
+// A one-cell change is one cursor move and one character.
+screen.buf.set(0, 0, "jello");   // was "hello"
+const bytes = screen.render();   // "\x1b[1;1H\x1b[0mj\x1b[?25l"
+```
+
+## Colour
+
+Colours are 24-bit, and they degrade instead of failing. A terminal that
+announces `COLORTERM=truecolor` gets `38;2;r;g;b`; one that only has 256 colours
+gets the nearest of those; one with sixteen gets the nearest of those; and a
+program run with `NO_COLOR`, or with `TERM=dumb`, gets attributes and no colour
+at all. Nothing throws when the terminal is smaller than the colour.
+
+## Status
+
+Built in units, each one a pull request. This table is the record of what has
+landed.
+
+| Unit | What it adds | State |
+|---|---|---|
+| 1 | package skeleton, cell buffer, diffing writer, colour degradation, terminal modes, the loop | landed |
+| 2 | input: keys and modifiers, Kitty keyboard protocol, text, mouse, wheel, paste, resize, focus | next |
+| 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | |
+| 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | |
+| 5 | the three example applications, their captures, frame timings, `docs/api.md` | |
+
+## Use it
+
+bell is a Tandem package: a directory with a `package.tdm` in it.
+
+```
+name  = "bell"
+entry = "src/main.tdm"
+deps  = []
+```
+
+A program that uses it names the package beside its own and imports from the
+entry module:
+
+```
+name  = "myapp"
+entry = "main.tdm"
+deps  = ["../bell"]
+```
+
+```tandem
+import { App, Buffer, Rect, rgb, ansi } from "../bell/src/main.tdm";
+```
+
+Build and run it with the compiler:
+
+```sh
+tandem run examples/cells          # or: tandem build examples/cells -o cells
+```
+
+`q` or `ctrl-c` leaves.
+
+## Requirements
+
+- Tandem 4.12 or newer, built from
+  [Unanimous-Inc/tandem](https://github.com/Unanimous-Inc/tandem): `tui` is the
+  host object bell draws into. `TANDEM=/path/to/bin/tandem` tells the test
+  runner which compiler to use.
+- A terminal. Without one, `Terminal.start()` answers `false`, every write is a
+  no-op, and the application still renders into its buffer — which is how the
+  cases run.
+
+## Tests
+
+```sh
+./tests/run.sh              # every case
+./tests/run.sh 0002         # the cases whose name starts with 0002
+TANDEM=../tandem/bin/tandem ./tests/run.sh
+```
+
+One `.tdm` file per case in `tests/cases/`, each asserting its own behaviour
+against the buffer and the bytes, never against a terminal.
+
+## Capturing frames
+
+`tools/ptyrun.py` runs a built binary in a pty of a fixed size, types at it on a
+timeline, and writes the screen it showed at each step as JSON; `tools/frames.py`
+turns those snapshots into an HTML page of frames. This is how the examples'
+screenshots in `docs/` are made, so a frame in the documentation is a frame the
+program actually drew.
+
+```sh
+tandem build examples/cells -o /tmp/cells
+python3 tools/ptyrun.py --cols 100 --rows 30 --out /tmp/frames.json \
+    --step '400:' --label start --step '300:q' -- /tmp/cells
+python3 tools/frames.py /tmp/frames.json -o /tmp/frames.html
+```
+
+## Design notes
+
+- **The escape sequences are the library.** The language gives a program raw
+  mode and the alternate screen; the grid, the diff, the colour and the modes
+  are Tandem source. A per-platform, version-locked native library is the thing
+  this package exists not to be.
+- **A frame is a still picture.** Widgets draw their whole rectangle every
+  frame; state between frames belongs to the widget, not to the terminal. That
+  is what makes a diff, a resize and a headless render the same code path.
+- **Request a frame, do not ask for a repaint.** A widget that changed calls
+  `requestFrame()`; the loop decides when that frame happens, inside its budget.
+- **Degrade, never refuse.** Colour, hyperlinks, mouse, paste, focus and the
+  Kitty protocol are all capabilities the terminal either has or does not, and
+  every one of them has an answer for "does not".
+
+## Licence
 
 MIT, Unanimous Inc. See [LICENSE](LICENSE).

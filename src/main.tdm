@@ -1,0 +1,58 @@
+// bell — a terminal user interface for Tandem.
+//
+// The package is the layer above a cell grid: cells that hold their own colour
+// and hyperlink, a diffing writer, an input decoder, a constraint layout, a set
+// of widgets, a focus ring, and a loop that draws when something changed.
+//
+//     import { App, Buffer, Rect, rgb, ansi } from "../bell/src/main.tdm";
+//
+//     const app = new App({ mouse: true });
+//     app.onFrame = (a: App): void => {
+//       a.screen.buf.set(1, 1, "hello from bell", rgb(120, 200, 255), rgb(20, 20, 30));
+//     };
+//     app.onKey = (a: App, ev: any): boolean => {
+//       if (ev.name === "q") { a.quit(); return true; }
+//       return false;
+//     };
+//     app.run();
+
+export { App, AppOptions, Timer, nowMs } from "./app.tdm";
+export { Terminal, TerminalOptions } from "./term.tdm";
+export { Screen } from "./render.tdm";
+export {
+  Buffer,
+  Rect,
+  BorderSet,
+  BORDER_SINGLE,
+  BORDER_ROUND,
+  BORDER_DOUBLE,
+  BORDER_HEAVY,
+  BORDER_NONE,
+  drawBorder }
+from "./buffer.tdm";
+export {
+  ColorMode,
+  COLOR_DEFAULT,
+  rgb,
+  ansi,
+  isDefault,
+  isAnsi,
+  isRgb,
+  rgbParts,
+  ansiIndex,
+  toAnsi256,
+  toBase16,
+  palette256,
+  attrsOf,
+  sgr,
+  detectMode,
+  ATTR_BOLD,
+  ATTR_DIM,
+  ATTR_ITALIC,
+  ATTR_UNDERLINE,
+  ATTR_REVERSE,
+  ATTR_STRIKE,
+  RESET }
+from "./color.tdm";
+export { charWidth, textWidth, clip, clipWithEllipsis, padTo, spaces, codePoints } from "./width.tdm";
+export { Style } from "./color.tdm";

@@ -1,0 +1,71 @@
+// The cell buffer: what a frame holds before any of it is written.
+//
+// A cell is a code point that draws itself, the continuation of a wide glyph,
+// or a blank. Writing a narrow character where a wide one stood clears the wide
+// glyph's second column, so a row cannot be left one column too long.
+
+import { Buffer, Rect, drawBorder, BORDER_SINGLE } from "../../src/buffer.tdm";
+import { Style, COLOR_DEFAULT } from "../../src/color.tdm";
+
+const buf = new Buffer(8, 3);
+assert(buf.cols === 8 && buf.rows === 3, "the buffer took its size");
+
+buf.set(0, 0, "abc");
+assert(
+  buf.get(0, 0) === "a" && buf.get(1, 0) === "b" && buf.get(2, 0) === "c",
+  "cells are placed in order"
+);
+assert(buf.lines()[0] === "abc     ", "the row is padded to the width: [" + buf.lines()[0] + "]");
+
+// A wide glyph owns two cells: the second never draws, it is a continuation.
+buf.set(0, 1, "\u8868x");
+assert(buf.get(0, 1) === "\u8868", "a wide glyph is its own cell");
+assert(buf.get(1, 1) === "", "the column after a wide glyph is a continuation");
+assert(buf.get(2, 1) === "x", "the next character is two columns on");
+
+// Overwriting the wide glyph with a narrow one clears the second column: the
+// space that was its continuation becomes a blank of its own.
+buf.set(0, 1, "y");
+assert(buf.get(0, 1) === "y", "the narrow character replaced the wide one");
+assert(buf.get(1, 1) === " ", "the wide glyph's second column was cleared");
+
+// A combining mark rides on the cell before it.
+buf.set(0, 2, "e\u0301x");
+assert(buf.get(0, 2) === "e\u0301", "the combining mark is on the base cell");
+assert(buf.get(1, 2) === "x", "the combining mark took no column");
+
+// One column left is not enough for a wide glyph, so nothing is written.
+const narrow = new Buffer(1, 1);
+narrow.set(0, 0, "\u8868");
+assert(narrow.get(0, 0) === " ", "a wide glyph in one column is left blank");
+
+// Text that runs past the right edge is clipped, not wrapped.
+const clipped = new Buffer(4, 1);
+clipped.set(0, 0, "abcdefgh");
+assert(clipped.lines()[0] === "abcd", "text stops at the edge");
+
+// Padding gives the whole rectangle the background, not just the glyphs.
+const padded = new Buffer(10, 1);
+padded.setPadded(1, 0, "hi", 8, Style.make(1, 2));
+assert(padded.lines()[0] === " hi       ", "the padded row: [" + padded.lines()[0] + "]");
+for (let x = 1; x < 9; x++) {
+  const i = x;
+  assert(padded.bg[i] === 2, "the background covers column " + String(x));
+}
+
+// A border covers its own rectangle and nothing more.
+const framed = new Buffer(6, 3);
+drawBorder(framed, new Rect(0, 0, 6, 3), BORDER_SINGLE, Style.make(1, -1));
+const rows = framed.lines();
+assert(rows[0] === "┌────┐", "top edge: [" + rows[0] + "]");
+assert(rows[1] === "│    │", "middle edge: [" + rows[1] + "]");
+assert(rows[2] === "└────┘", "bottom edge: [" + rows[2] + "]");
+
+// A resize keeps what still fits, so a frame does not repaint identical text.
+const resized = new Buffer(4, 2);
+resized.set(0, 0, "keep");
+resized.resize(6, 3);
+assert(resized.lines()[0] === "keep  ", "the kept row: [" + resized.lines()[0] + "]");
+assert(resized.lines()[1] === "      ", "the new row is blank");
+
+println("0001-cells ok");

@@ -1,0 +1,61 @@
+// The smallest thing bell draws: a frame of cells, a box, and a counter that
+// only repaints when the counter changes.
+//
+//   tandem build examples/cells/main.tdm -o cells && ./cells
+//
+// q or ctrl-c leaves, space asks for a frame, r repaints everything.
+
+import { App, rgb, ansi, drawBorder, BORDER_ROUND, Rect, ATTR_BOLD, Style } from "../../src/main.tdm";
+
+const app = new App({ fps: 60, mouse: false });
+let count = 0;
+let full = true;
+
+app.onFrame = (a: App): void => {
+  const buf = a.screen.buf;
+  const cols = buf.cols;
+  const rows = buf.rows;
+  // A gradient across the top row, in 24-bit colour: it is the cheapest way to
+  // see that a cell keeps its own colour and that only changed cells are sent.
+  for (let x = 0; x < cols; x++) {
+    const shade = Math.floor((x * 255) / Math.max(1, cols - 1));
+    buf.set(x, 0, " ", -1, rgb(shade, 40, 255 - shade));
+  }
+  buf.set(1, 2, "bell — cells", rgb(255, 255, 255), -1, ATTR_BOLD);
+  buf.set(
+    1,
+    3,
+    "count " + String(count) + "   frames " + String(a.frames) + "   last frame " + a.lastFrameMs.toFixed(2) + "ms   bytes " + String(a.lastBytes),
+    ansi(250),
+    -1
+  );
+  const box = new Rect(1, 5, Math.min(40, cols - 2), 5);
+  buf.fill(box, ansi(252), ansi(236));
+  drawBorder(buf, box, BORDER_ROUND, Style.make(ansi(110), ansi(236)), "a box");
+  buf.set(box.x + 2, box.y + 2, "space counts, r repaints, q quits", ansi(255), ansi(236));
+  if (full) buf.set(1, rows - 1, "full frame", ansi(244), -1);
+  else buf.set(1, rows - 1, "diff frame", ansi(244), -1);
+};
+
+app.onKey = (a: App, ev: any): boolean => {
+  const name: string = String(ev.name);
+  if (name === "q") {
+    a.quit();
+    return true;
+  }
+  if (name === "space") {
+    count++;
+    full = false;
+    a.requestFrame();
+    return true;
+  }
+  if (name === "r") {
+    full = true;
+    a.screen.invalidate();
+    a.requestFrame();
+    return true;
+  }
+  return false;
+};
+
+app.run();

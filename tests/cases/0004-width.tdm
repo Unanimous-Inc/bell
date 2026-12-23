@@ -1,0 +1,38 @@
+// Display width, and the two cuts a layout needs: clip to a column count, and
+// clip with an ellipsis when something was hidden.
+
+import { charWidth, textWidth, clip, clipWithEllipsis, padTo } from "../../src/width.tdm";
+
+assert(charWidth("a") === 1, "an ascii letter is one column");
+assert(charWidth("\u8868") === 2, "a wide glyph is two columns");
+assert(charWidth("\u0301") === 0, "a combining mark is no columns");
+assert(
+  charWidth("\u{1F44D}") === 2,
+  "an emoji is two columns, got " + String(charWidth("\u{1F44D}"))
+);
+
+assert(textWidth("abc") === 3, "three letters, three columns");
+assert(textWidth("a\u8868b") === 4, "a narrow, a wide and a narrow: 1+2+1");
+assert(textWidth("") === 0, "empty text is no columns");
+
+assert(clip("abcdef", 3) === "abc", "clip to three");
+assert(clip("abc", 5) === "abc", "nothing to clip");
+assert(
+  clip("a\u8868b", 2) === "a",
+  "a wide glyph is not cut in half, got [" + clip("a\u8868b", 2) + "]"
+);
+assert(clip("abc", 0) === "", "no room, nothing");
+
+assert(
+  clipWithEllipsis("abcdef", 4) === "abc…",
+  "an ellipsis says something was hidden, got [" + clipWithEllipsis("abcdef", 4) + "]"
+);
+assert(clipWithEllipsis("abc", 4) === "abc", "nothing to hide, no ellipsis");
+assert(clipWithEllipsis("abcdef", 1) === "a", "one column has no room for an ellipsis");
+
+assert(padTo("ab", 5) === "ab   ", "left aligned");
+assert(padTo("ab", 5, "right") === "   ab", "right aligned");
+assert(padTo("ab", 5, "center") === " ab  ", "centred, got [" + padTo("ab", 5, "center") + "]");
+assert(padTo("abcdef", 3) === "abc", "padding a long string clips it");
+
+println("0004-width ok");

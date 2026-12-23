@@ -1,0 +1,65 @@
+// A frame is a diff: only the cells that changed reach the terminal.
+//
+// The bytes are the return value of `render()`, so a case can assert the frame
+// itself instead of guessing at what a terminal did with it.
+
+import { Screen } from "../../src/render.tdm";
+import { ColorMode, rgb, ansi } from "../../src/color.tdm";
+
+const screen = new Screen(10, 3, ColorMode.True);
+
+// The first frame has nothing before it, so every cell is sent: three rows,
+// three cursor moves, and the blank cells too.
+screen.buf.set(0, 0, "hello");
+const first = screen.render();
+assert(first.length > 0, "the first frame is written");
+assert(first.includes("\x1b[1;1H"), "the first frame addresses its first row");
+assert(first.includes("\x1b[3;1H"), "the first frame addresses the last row");
+
+// The same frame again sends nothing at all: an idle program is silent.
+const same = screen.render();
+assert(same === "", "an unchanged frame writes nothing, got " + String(same.length) + " bytes");
+
+// One changed cell sends one cursor move and that cell, not the row.
+screen.buf.set(0, 0, "jello");
+const one = screen.render();
+assert(one.includes("\x1b[1;1H"), "the changed cell is addressed");
+assert(one.includes("j"), "the changed character is sent, got [" + one + "]");
+assert(!one.includes("ello"), "the unchanged cells after it are not sent");
+assert(!one.includes("\x1b[2;1H"), "an unchanged row is not addressed");
+
+// A run that ends leaves the rest of the row alone.
+screen.buf.set(1, 1, "x");
+const run = screen.render();
+assert(run.includes("\x1b[2;2H"), "the run starts at the changed column");
+assert(run.includes("x"), "the changed character is sent");
+assert(!run.includes("hello"), "nothing unchanged is re-sent");
+
+// A style change alone is a change: the cell is sent again with its new colour.
+screen.buf.set(0, 0, "jello", rgb(255, 0, 0));
+const restyled = screen.render();
+assert(restyled.includes(";38;2;255;0;0m"), "a colour change is sent, got [" + restyled + "]");
+
+// `invalidate` asks for a full repaint, which is what a resize needs.
+screen.invalidate();
+const full = screen.render();
+assert(full.includes("\x1b[3;1H"), "an invalidated screen repaints every row");
+
+// The cursor is the caller's: hidden when no widget wants it, placed when one
+// does, and both are part of the frame.
+screen.buf.set(0, 2, "abc");
+screen.hideCursor();
+const hidden = screen.render();
+assert(hidden.includes("\x1b[?25l"), "the cursor is hidden");
+screen.cursor(1, 2);
+const shown = screen.render();
+assert(shown.includes("\x1b[3;2H\x1b[?25h"), "the cursor is placed and shown, got [" + shown + "]");
+
+// A wide glyph is drawn by its first column and its continuation sends nothing.
+const wide = new Screen(6, 1, ColorMode.None);
+wide.buf.set(0, 0, "\u8868\u8868");
+const wideFrame = wide.render();
+const drawn = wideFrame.split("\u8868").length - 1;
+assert(drawn === 2, "two glyphs are sent once each, got " + String(drawn));
+
+println("0002-diff ok");
