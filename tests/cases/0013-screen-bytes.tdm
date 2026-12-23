@@ -1,0 +1,35 @@
+// `Screen.lastBytes`: what the last frame actually cost.
+//
+// The field is what a status line shows when a program reports its own cost, so
+// it has to be the length of the frame `render()` returned — including cursor
+// moves and the reset — and not a counter that nothing incremented. It sat at
+// zero for every frame until a renderer asked it how many bytes it had written.
+
+import { Screen } from "../../src/render.tdm";
+import { ColorMode } from "../../src/color.tdm";
+
+const screen = new Screen(12, 2, ColorMode.True);
+assert(screen.lastBytes === 0, "nothing has been written yet");
+
+screen.buf.set(0, 0, "hello");
+const first = screen.render();
+assert(screen.lastBytes === first.length, "the bytes are the frame's own length, got " + String(screen.lastBytes) + " for " + String(first.length));
+assert(screen.lastBytes > 0, "a full frame costs bytes");
+
+// An idle frame costs nothing and says so.
+const idle = screen.render();
+assert(idle === "", "an unchanged frame is empty");
+assert(screen.lastBytes === 0, "an idle frame reports no bytes, got " + String(screen.lastBytes));
+
+// One changed cell is a cursor move plus the cell, not the row.
+screen.buf.set(3, 1, "z");
+const one = screen.render();
+assert(screen.lastBytes === one.length, "one changed cell reports its own bytes");
+assert(screen.lastBytes < first.length, "one cell is cheaper than the whole frame");
+
+// The frame is exactly what came back, cursor trail included.
+screen.cursor(2, 0);
+const withCursor = screen.render();
+assert(screen.lastBytes === withCursor.length, "the cursor's own bytes are counted too");
+
+println("0013-screen-bytes ok");

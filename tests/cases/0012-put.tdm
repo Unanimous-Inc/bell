@@ -1,0 +1,46 @@
+// `Buffer.put`: one cell, written directly.
+//
+// A renderer knows what its glyph is, that it is one column wide and that it
+// fits: `set` would walk the string, measure every code point and clip it. This
+// case pins the three things `put` still has to get right — the cell it writes,
+// the wide glyph it displaces, and a cell off the edge, which is dropped rather
+// than wrapped onto the next row.
+
+import { Buffer } from "../../src/buffer.tdm";
+import { rgb, COLOR_DEFAULT } from "../../src/color.tdm";
+import { ATTR_BOLD } from "../../src/color.tdm";
+
+const buf = new Buffer(6, 2);
+buf.put(1, 0, "x", rgb(255, 0, 0), rgb(0, 0, 255), ATTR_BOLD);
+assert(buf.get(1, 0) === "x", "the glyph is written, got [" + buf.get(1, 0) + "]");
+assert(buf.get(0, 0) === " ", "the cell before it is untouched");
+
+// The colours and the attributes travel with the glyph, which is what a diff
+// compares: a cell that only changed colour must not compare equal.
+buf.put(1, 0, "x", rgb(255, 0, 0), rgb(0, 0, 255), 0);
+assert(buf.fg[1] === rgb(255, 0, 0), "the foreground is written");
+assert(buf.bg[1] === rgb(0, 0, 255), "the background is written");
+assert(buf.at[1] === 0, "the attribute is replaced, not kept");
+
+// Writing over the first half of a wide glyph clears the whole glyph: the
+// continuation column never draws, so leaving it would leave a hole.
+buf.set(2, 0, "\u8868");
+assert(buf.ch[2] === "\u8868" && buf.ch[3] === "", "a wide glyph owns two columns");
+buf.put(2, 0, "y");
+assert(buf.ch[2] === "y", "the first column takes the narrow glyph");
+assert(buf.ch[3] === " ", "the wide glyph's second column is cleared");
+
+// Off the grid is not a wrap: a cell past the edge changes nothing at all.
+buf.put(9, 0, "z");
+buf.put(-1, 0, "z");
+buf.put(0, 9, "z");
+const lines = buf.lines();
+assert(lines[0] === " xy   ", "the cells already written stay and nothing wraps in, got [" + lines[0] + "]");
+assert(lines[1] === "      ", "the other row is untouched");
+
+// Out-of-range cells never crash and are never drawn, which is why a renderer
+// can hand a clipped triangle's edge to it without a second bounds check.
+buf.put(0, 1, "q", COLOR_DEFAULT, COLOR_DEFAULT);
+assert(buf.get(0, 1) === "q", "the last row is writable");
+
+println("0012-put ok");

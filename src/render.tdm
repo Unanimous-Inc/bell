@@ -94,7 +94,6 @@ export class Screen {
     let curAttrs = -1;
     let curLink = "";
     let linkOpen = false;
-    let wrote = 0;
     let cells = 0;
 
     for (let y = 0; y < rows; y++) {
@@ -156,7 +155,7 @@ export class Screen {
       this.sentCursorVisible = false;
     }
 
-    this.lastBytes = wrote;
+    this.lastBytes = out.length;
     this.lastCells = cells;
     this.frameCount++;
     return out;
