@@ -23,6 +23,7 @@ export class Widget {
   rect: Rect = new Rect();
   margin: Edges = new Edges();
   focusableFlag: boolean = false;
+  focusedFlag: boolean = false;
   // What the widget asks for when nothing constrains it.
   measure(maxW: number, maxH: number): number[] {
     return [0, 0];
@@ -44,6 +45,10 @@ export class Widget {
 
   get focusable(): boolean {
     return this.focusableFlag;
+  }
+
+  get focused(): boolean {
+    return this.focusedFlag;
   }
 
   // The rectangle a widget can draw in: its own, which already had the margin

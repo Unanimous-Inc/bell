@@ -1,0 +1,148 @@
+// Every widget, on one screen: tabs, a list, a table-free pane of fields, a
+// progress bar, a spinner, a log, a modal, a confirm and a toast.
+//
+//   tandem build examples/gallery/main.tdm -o gallery && ./gallery
+//
+// tab walks the focusable widgets, m opens a modal, y shows a toast, space
+// advances the progress bar, q quits.
+
+import {
+  App,
+  Rect,
+  Style,
+  Theme,
+  Text,
+  Panel,
+  Stack,
+  Divider,
+  ListView,
+  InputField,
+  Tabs,
+  Spinner,
+  ProgressBar,
+  LogPane,
+  Modal,
+  Confirm,
+  Event,
+  EventKind,
+  leavesOf,
+  Axis,
+  Align,
+  Edges,
+  fixed,
+  flex,
+  ansi,
+  ATTR_BOLD }
+from "../../src/main.tdm";
+
+const app = new App({ mouse: true, paste: true });
+const theme = Theme.vivid();
+app.theme = theme;
+
+const tabs = new Tabs(["Files", "Logs", "Settings"]);
+const list = new ListView(["alpha.txt", "beta.txt", "gamma.log", "notes.md", "zeta.csv"]);
+const nameField = new InputField("", "type a name, then tab");
+const spinner = new Spinner("working");
+const progress = new ProgressBar(0, "upload");
+const log = new LogPane(200);
+log.theme = theme;
+const fieldLabel = new Text("name", theme.dim);
+
+const mainPane = new Stack(Axis.Column);
+mainPane.add(fieldLabel, fixed(1));
+mainPane.add(nameField, fixed(1));
+mainPane.add(new Divider(theme.border), fixed(1));
+mainPane.add(spinner, fixed(1));
+mainPane.add(progress, fixed(1));
+mainPane.add(log, flex());
+
+const mainPanel = new Panel(mainPane);
+mainPanel.title = "pane";
+mainPanel.padded = Edges.all(1);
+mainPanel.fillStyle = theme.text.withBg(theme.surface);
+mainPanel.borderStyle = theme.border;
+
+const listPanel = new Panel(list);
+listPanel.title = "files";
+listPanel.padded = Edges.all(0);
+listPanel.borderStyle = theme.border;
+
+const body = new Stack(Axis.Row);
+body.add(listPanel, fixed(22));
+body.add(mainPanel, flex());
+
+const header = new Text("bell — gallery", theme.heading);
+const help = new Text("tab focus · m modal · y toast · space progress · q quit", theme.dim);
+
+const page = new Stack(Axis.Column);
+page.add(header, fixed(1));
+page.add(tabs, fixed(2));
+page.add(body, flex());
+page.add(help, fixed(1));
+app.root = page;
+app.focus.set(leavesOf(page));
+
+list.onSelect = (index: number): void => {
+  log.info("selected " + list.items[index]);
+};
+nameField.onSubmit = (value: string): void => {
+  log.info("submitted [" + value + "]");
+  app.toast("submitted " + value);
+};
+tabs.onSelect = (index: number): void => {
+  log.info("tab " + tabs.labels[index]);
+};
+
+let progressValue = 0;
+app.setInterval(
+  () => {
+    spinner.advance();
+    progressValue = progressValue >= 1 ? 0 : progressValue + 0.02;
+    progress.value = progressValue;
+    app.requestFrame();
+  },
+  90
+);
+
+// Shortcuts live in onEvent, which the loop asks before the focused widget. The
+// one exception is the name field: while it has the focus, a letter is a letter.
+fn shortcutName(event: Event): string {
+  if (event.kind === EventKind.Key) return event.name;
+  if (event.kind === EventKind.Text) return event.text;
+  return "";
+}
+
+app.onEvent = (a: App, event: Event): boolean => {
+  if (a.modal !== null) return false;
+  if (a.focus.current === nameField) return false;
+  const name = shortcutName(event);
+  if (name === "q") {
+    a.quit();
+    return true;
+  }
+  if (name === "m") {
+    const question = new Confirm("delete", "Delete this file? It cannot be undone.");
+    question.theme = theme;
+    question.onAnswer = (yes: boolean): void => {
+      a.closeModal();
+      a.toast(yes ? "deleted" : "kept");
+      log.info(yes ? "deleted alpha.txt" : "kept alpha.txt");
+    };
+    a.openModal(question);
+    return true;
+  }
+  if (name === "y") {
+    a.toast("hello from a toast");
+    log.info("toast shown");
+    return true;
+  }
+  if (name === " ") {
+    progressValue = progressValue >= 1 ? 0 : progressValue + 0.1;
+    progress.value = progressValue;
+    a.requestFrame();
+    return true;
+  }
+  return false;
+};
+
+app.run();

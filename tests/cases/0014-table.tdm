@@ -1,0 +1,84 @@
+// A table: column widths, a selection, and a sort the caller owns.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { Table } from "../../src/table.tdm";
+
+const table = new Table(
+  ["name", "size", "kind"],
+  [["alpha", "120", "dir"], ["beta", "4", "file"], ["gamma", "88", "file"]]
+);
+table.widths = [8, 6, 0];
+table.layout(new Rect(0, 0, 24, 3 + 0));
+
+// Fixed columns keep their width and the flexible one takes what is left.
+const widths = table.columnWidths(24);
+assert(widths[0] === 8 && widths[1] === 6, "the fixed columns, got " + widths.join(","));
+assert(
+  widths[2] === 24 - 8 - 6 - 2,
+  "the flexible column takes the rest, got " + String(widths[2])
+);
+
+// The header has a rule under it and the rows start below that.
+const buf = new Buffer(24, 5);
+table.layout(new Rect(0, 0, 24, 5));
+table.render(buf);
+const lines = buf.lines();
+assert(lines[0].startsWith("name"), "the header, got [" + lines[0] + "]");
+assert(lines[1].startsWith("────"), "the rule under the header");
+assert(lines[2].startsWith("alpha"), "the first row, got [" + lines[2] + "]");
+
+// Arrows move the selection; page keys move by the body height.
+table.handle(Event.makeKey("down", false, false, false));
+assert(table.selected === 1, "down selects the next row");
+table.handle(Event.makeKey("end", false, false, false));
+assert(table.selected === 2, "end selects the last row");
+table.handle(Event.makeKey("home", false, false, false));
+assert(table.selected === 0, "home selects the first");
+
+// Sorting is reported, not performed: the widget says which column and which
+// way, and draws the arrow it was told to draw.
+let sortedColumn = -1;
+let sortedAscending = false;
+table.onSort = (column: number, ascending: boolean): void => {
+  sortedColumn = column;
+  sortedAscending = ascending;
+};
+table.requestSort(1);
+assert(sortedColumn === 1 && sortedAscending === true, "sorting column 1 ascending");
+assert(table.sortColumn === 1 && table.ascending === true, "the table records it");
+table.requestSort(1);
+assert(sortedAscending === false, "asking again flips the direction");
+
+const sortedBuf = new Buffer(24, 5);
+table.render(sortedBuf);
+assert(
+  sortedBuf.lines()[0].includes("▼"),
+  "the descending arrow is drawn, got [" + sortedBuf.lines()[0] + "]"
+);
+
+// A click on the header sorts that column; a click on a row selects it.
+const clickHeader = Event.makeMouse(9, 0, 0, "press", 0);
+table.handle(clickHeader);
+assert(sortedColumn === 1, "a header click asked for column 1, got " + String(sortedColumn));
+const clickRow = Event.makeMouse(2, 3, 0, "press", 0);
+table.handle(clickRow);
+assert(table.selected === 1, "a row click selected row 1, got " + String(table.selected));
+
+// More rows than room: the body scrolls and the selection stays visible.
+const many: string[][] = [];
+for (let i = 0; i < 50; i++) many.push(["row " + String(i), String(i), "file"]);
+const big = new Table(["name", "size", "kind"], many);
+big.widths = [10, 6, 0];
+big.layout(new Rect(0, 0, 24, 8));
+big.handle(Event.makeKey("end", false, false, false));
+assert(big.selected === 49, "end reaches the last row");
+assert(big.offset + 6 > 49, "and the view scrolled to it, offset " + String(big.offset));
+const bigBuf = new Buffer(24, 8);
+big.render(bigBuf);
+assert(
+  bigBuf.lines()[7].includes("row 49"),
+  "the last row is on the last line, got [" + bigBuf.lines()[7] + "]"
+);
+
+println("0014-table ok");

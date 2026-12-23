@@ -1,0 +1,127 @@
+// A row of tabs.
+//
+// The strip is as wide as its labels and no wider, and a strip that does not fit
+// is elided rather than scrolled: a frame is a still picture, so a tab that has
+// moved off the edge says nothing to the reader who was not watching it move.
+// Left and right change tab, a click selects the one under the pointer, and the
+// widths are kept so that click can be answered exactly.
+
+import { Buffer } from "./buffer.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, textWidth } from "./width.tdm";
+
+export class Tabs extends Widget {
+  labels: string[] = [];
+  active: number = 0;
+  theme: Theme = Theme.dark();
+  separator: string = " │ ";
+  onSelect: ((index: number) => void) | null = null;
+  // The x each label starts at, filled in by the last render.
+  offsets: number[] = [];
+
+  constructor(labels: string[] = []) {
+    super();
+    this.labels = labels;
+    this.focusableFlag = true;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    let width = 0;
+    for (const label of this.labels) width += textWidth(label);
+    width += Math.max(0, this.labels.length - 1) * textWidth(this.separator);
+    return [Math.min(maxW, width), 1];
+  }
+
+  select(index: number): void {
+    if (this.labels.length === 0) return;
+    let next = index;
+    if (next < 0) next = 0;
+    if (next > this.labels.length - 1) next = this.labels.length - 1;
+    this.active = next;
+    const changed = this.onSelect;
+    if (changed !== null) changed(this.active);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action !== "press") return true;
+      for (let i = 0; i < this.offsets.length; i++) {
+        const start = this.offsets[i];
+        const end = i + 1 < this.offsets.length ? this.offsets[i + 1] : this.rect.w;
+        if (event.x - this.rect.x >= start && event.x - this.rect.x < end) {
+          this.select(i);
+          return true;
+        }
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    if (event.name === "left" || event.name === "h") {
+      this.select(this.active - 1);
+      return true;
+    }
+    if (event.name === "right" || event.name === "l") {
+      this.select(this.active + 1);
+      return true;
+    }
+    if (event.name === "home") {
+      this.select(0);
+      return true;
+    }
+    if (event.name === "end") {
+      this.select(this.labels.length - 1);
+      return true;
+    }
+    return false;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    this.offsets = [];
+    const sepWidth = textWidth(this.separator);
+    let x = this.rect.x;
+    const limit = this.rect.right;
+    for (let i = 0; i < this.labels.length; i++) {
+      const label = this.labels[i];
+      const width = textWidth(label);
+      if (x + width > limit) {
+        // Not enough room for this label: elide the strip, and say that it was
+        // cut with the last column the strip has.
+        buf.set(limit - 1, this.rect.y, "…", this.theme.dim.fg, this.theme.dim.bg, 0);
+        break;
+      }
+      this.offsets.push(x - this.rect.x);
+      const isActive = i === this.active;
+      const style = isActive ? this.theme.selection : this.theme.dim;
+      buf.set(x, this.rect.y, label, style.fg, style.bg, style.attrs);
+      x += width;
+      if (i < this.labels.length - 1) {
+        if (x + sepWidth > limit) break;
+        buf.set(
+          x,
+          this.rect.y,
+          clip(this.separator, limit - x),
+          this.theme.border.fg,
+          this.theme.border.bg,
+          0
+        );
+        x += sepWidth;
+      }
+    }
+    if (this.offsets.length > 0) {
+      const activeStart = this.offsets[this.active < this.offsets.length ? this.active : 0];
+      const activeWidth = textWidth(this.labels[this.active < this.labels.length ? this.active : 0]);
+      buf.set(
+        this.rect.x + activeStart,
+        this.rect.y + 1,
+        "─".repeat(activeWidth),
+        this.theme.accent.fg,
+        -1,
+        0
+      );
+    }
+  }
+}

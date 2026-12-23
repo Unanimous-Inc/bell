@@ -1,0 +1,245 @@
+// A table: columns, rows, a selection, and a sort that the caller owns.
+//
+// The widget does not sort. It reports which column was asked for and which way,
+// through `onSort`, because what "sorted" means depends on the data — a date is
+// not a number and a name is not a string compared byte by byte. What the widget
+// does own is the arrow in the header, the selection, and the scrolling.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, padTo, textWidth } from "./width.tdm";
+
+export class Table extends Widget {
+  columns: string[] = [];
+  // A column width of 0 takes an equal share of what is left.
+  widths: number[] = [];
+  rows: string[][] = [];
+  selected: number = 0;
+  offset: number = 0;
+  sortColumn: number = -1;
+  ascending: boolean = true;
+  theme: Theme = Theme.dark();
+  onSort: ((column: number, ascending: boolean) => void) | null = null;
+  onSelect: ((row: number) => void) | null = null;
+  onActivate: ((row: number) => void) | null = null;
+
+  constructor(columns: string[] = [], rows: string[][] = []) {
+    super();
+    this.columns = columns;
+    this.rows = rows;
+    for (let i = 0; i < columns.length; i++) this.widths.push(0);
+    this.focusableFlag = true;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [maxW, Math.min(maxH, this.rows.length + 1)];
+  }
+
+  // The width of each column, in cells: the fixed ones as asked, and 0-width
+  // columns sharing what is left equally.
+  columnWidths(total: number): number[] {
+    const count = this.columns.length;
+    const out: number[] = [];
+    if (count === 0) return out;
+    let fixedTotal = 0;
+    let flexible = 0;
+    for (let i = 0; i < count; i++) {
+      const width = i < this.widths.length ? this.widths[i] : 0;
+      if (width > 0) fixedTotal += width;
+      else flexible++;
+    }
+    // One column of gaps between the columns.
+    const room = Math.max(0, total - (count - 1) - fixedTotal);
+    const share = flexible === 0 ? 0 : Math.floor(room / flexible);
+    let spare = flexible === 0 ? 0 : room - share * flexible;
+    for (let i = 0; i < count; i++) {
+      const width = i < this.widths.length ? this.widths[i] : 0;
+      if (width > 0) {
+        out.push(width);
+        continue;
+      }
+      let given = share;
+      if (spare > 0) {
+        given += 1;
+        spare -= 1;
+      }
+      out.push(given);
+    }
+    return out;
+  }
+
+  select(row: number): void {
+    if (this.rows.length === 0) {
+      this.selected = 0;
+      return;
+    }
+    let next = row;
+    if (next < 0) next = 0;
+    if (next > this.rows.length - 1) next = this.rows.length - 1;
+    this.selected = next;
+    this.scrollIntoView();
+    const changed = this.onSelect;
+    if (changed !== null) changed(this.selected);
+  }
+
+  private bodyHeight(): number {
+    return Math.max(1, this.rect.h - 2);
+  }
+
+  scrollIntoView(): void {
+    const height = this.bodyHeight();
+    if (this.selected < this.offset) this.offset = this.selected;
+    if (this.selected >= this.offset + height) this.offset = this.selected - height + 1;
+    if (this.offset < 0) this.offset = 0;
+  }
+
+  // Sorting is the caller's: this reports the column and direction and draws the
+  // arrow when the caller says so by setting `sortColumn`/`ascending`.
+  requestSort(column: number): void {
+    if (column < 0 || column >= this.columns.length) return;
+    if (this.sortColumn === column) this.ascending = !this.ascending;
+    else {
+      this.sortColumn = column;
+      this.ascending = true;
+    }
+    const sort = this.onSort;
+    if (sort !== null) sort(this.sortColumn, this.ascending);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.offset = Math.max(
+          0,
+          Math.min(
+            this.offset - event.wheel * 3,
+            Math.max(0, this.rows.length - this.bodyHeight())
+          )
+        );
+        return true;
+      }
+      if (event.action === "press") {
+        if (event.y === this.rect.y) {
+          const column = this.columnAt(event.x);
+          if (column >= 0) this.requestSort(column);
+          return true;
+        }
+        const row = this.offset + (event.y - this.rect.y - 2);
+        if (row >= 0 && row < this.rows.length) {
+          this.select(row);
+          const activated = this.onActivate;
+          if (activated !== null) activated(row);
+        }
+        return true;
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    if (event.name === "down" || event.name === "j") {
+      this.select(this.selected + 1);
+      return true;
+    }
+    if (event.name === "up" || event.name === "k") {
+      this.select(this.selected - 1);
+      return true;
+    }
+    if (event.name === "pagedown") {
+      this.select(this.selected + this.bodyHeight());
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.select(this.selected - this.bodyHeight());
+      return true;
+    }
+    if (event.name === "home") {
+      this.select(0);
+      return true;
+    }
+    if (event.name === "end") {
+      this.select(this.rows.length - 1);
+      return true;
+    }
+    if (event.name === "return") {
+      const activated = this.onActivate;
+      if (activated !== null) activated(this.selected);
+      return true;
+    }
+    if (event.name === "s") {
+      this.requestSort(this.sortColumn < 0 ? 0 : this.sortColumn);
+      return true;
+    }
+    return false;
+  }
+
+  // Which column a screen x falls in.
+  columnAt(x: number): number {
+    const widths = this.columnWidths(this.rect.w);
+    let at = this.rect.x;
+    for (let i = 0; i < widths.length; i++) {
+      if (x >= at && x < at + widths[i]) return i;
+      at += widths[i] + 1;
+    }
+    return -1;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const widths = this.columnWidths(this.rect.w);
+    const headerStyle = this.theme.header;
+    let x = this.rect.x;
+    for (let i = 0; i < this.columns.length; i++) {
+      let label = this.columns[i];
+      if (i === this.sortColumn) label += this.ascending ? " ▲" : " ▼";
+      buf.set(
+        x,
+        this.rect.y,
+        padTo(clip(label, widths[i]), widths[i]),
+        headerStyle.fg,
+        headerStyle.bg,
+        headerStyle.attrs
+      );
+      x += widths[i] + 1;
+    }
+    // A rule under the header, so a row cannot be mistaken for it.
+    buf.set(
+      this.rect.x,
+      this.rect.y + 1,
+      "─".repeat(this.rect.w),
+      this.theme.border.fg,
+      this.theme.border.bg,
+      0
+    );
+
+    const height = this.bodyHeight();
+    for (let row = 0; row < height; row++) {
+      const index = this.offset + row;
+      if (index >= this.rows.length) break;
+      const cells = this.rows[index];
+      const isSelected = index === this.selected;
+      const style = isSelected ? this.theme.selection : this.theme.text;
+      let at = this.rect.x;
+      if (isSelected) buf.fill(
+        new Rect(this.rect.x, this.rect.y + 2 + row, this.rect.w, 1),
+        style.fg,
+        style.bg,
+        style.attrs
+      );
+      for (let column = 0; column < this.columns.length; column++) {
+        const text = column < cells.length ? cells[column] : "";
+        buf.set(
+          at,
+          this.rect.y + 2 + row,
+          padTo(clip(text, widths[column]), widths[column]),
+          style.fg,
+          style.bg,
+          style.attrs
+        );
+        at += widths[column] + 1;
+      }
+    }
+  }
+}

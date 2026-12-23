@@ -96,6 +96,30 @@ are the whole vocabulary, plus `gap`, `margin`, `padding` and alignment
 space that does not divide evenly goes to the earlier parts, and a terminal too
 small for the layout produces zeroed rectangles rather than negative ones.
 
+## Widgets
+
+```tandem
+const list = new ListView(["alpha.txt", "beta.txt", "gamma.log"]);
+const name = new InputField("", "type a name");
+const table = new Table(["name", "size", "kind"], rows);   // sorting is your callback
+const tabs = new Tabs(["Files", "Logs", "Settings"]);
+const log = new LogPane();                                  // follows the newest line
+```
+
+`ListView` (selection and scroll that stay together), `InputField` (cursor,
+selection, editing keys, paste, masking), `Table` (columns, a header, sorting
+hooks), `Tabs`, `Spinner`, `ProgressBar`, `LogPane`, `Modal`, `Confirm`,
+`Toast`, on top of `Text`, `Panel`, `Stack`, `Spacer` and `Divider`. A `Theme`
+sets every widget's colours at once.
+
+## Focus
+
+Focus is a ring over the focusable widgets in the order a screen declares them:
+tab forward, shift-tab back, both wrapping. A modal brings its own ring and
+takes every event while it is open, so the screen behind it keeps drawing and
+cannot be typed into. An application's own shortcuts are asked before the
+focused widget, so `q` still quits while a field has the focus.
+
 ## Colour
 
 Colours are 24-bit, and they degrade instead of failing. A terminal that
@@ -114,8 +138,8 @@ landed.
 | 1 | package skeleton, cell buffer, diffing writer, colour degradation, terminal modes, the loop | landed |
 | 2 | input: keys and modifiers, Kitty keyboard protocol, text, mouse, wheel, paste, resize, focus | landed |
 | 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | landed |
-| 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | next |
-| 5 | the three example applications, their captures, frame timings, `docs/api.md` | |
+| 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | landed |
+| 5 | the three example applications, their captures, frame timings, `docs/api.md` | next |
 
 ## Use it
 

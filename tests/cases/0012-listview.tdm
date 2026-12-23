@@ -1,0 +1,76 @@
+// A list selects and scrolls together: the highlighted row is always on screen,
+// and every way of moving goes through one place.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event, EventKind } from "../../src/input.tdm";
+import { ListView } from "../../src/listview.tdm";
+
+const items: string[] = [];
+for (let i = 0; i < 100; i++) items.push("item " + String(i));
+const list = new ListView(items);
+list.layout(new Rect(0, 0, 20, 10));
+
+// Arrows move the selection and the scroll follows it once it leaves the view.
+assert(list.selected === 0, "the first item is selected");
+list.handle(Event.makeKey("down", false, false, false));
+assert(list.selected === 1, "down moves the selection");
+for (let i = 0; i < 20; i++) list.handle(Event.makeKey("down", false, false, false));
+assert(list.selected === 21, "21 downs later the selection is on 21");
+assert(list.offset === 12, "the scroll followed the selection, got " + String(list.offset));
+
+// Home and end go to the ends, and the scroll follows there too.
+list.handle(Event.makeKey("end", false, false, false));
+assert(list.selected === 99, "end selects the last item");
+assert(list.offset + 10 > 99, "the last item is on screen, offset " + String(list.offset));
+list.handle(Event.makeKey("home", false, false, false));
+assert(list.selected === 0 && list.offset === 0, "home is the top, scrolled to the top");
+
+// Page keys move by the height of the view, not by one.
+list.handle(Event.makeKey("pagedown", false, false, false));
+assert(list.selected === 9, "page down is one screen, got " + String(list.selected));
+
+// j and k are the same moves under other names.
+list.handle(Event.makeKey("j", false, false, false));
+assert(list.selected === 10, "j is down");
+list.handle(Event.makeKey("k", false, false, false));
+assert(list.selected === 9, "k is up");
+
+// The wheel scrolls the view; a click selects the row under the pointer.
+list.offset = 0;
+const wheel = Event.makeMouse(3, 3, 0, "wheel", -1);
+list.handle(wheel);
+assert(list.offset === 3, "a wheel down scrolls three rows, got " + String(list.offset));
+const click = Event.makeMouse(3, 2, 0, "press", 0);
+list.handle(click);
+assert(list.selected === 5, "the click selected the row it was over, got " + String(list.selected));
+
+// Only the rows with room are drawn, and the selection is the highlighted one.
+const buf = new Buffer(20, 10);
+list.offset = 0;
+list.select(0);
+list.render(buf);
+const rows = buf.lines();
+assert(rows[0].startsWith(" item 0"), "the first row is the first item: [" + rows[0] + "]");
+assert(rows[9].startsWith(" item 9"), "the last row is the tenth item");
+assert(rows[0].length === 20, "the row is padded to the width");
+
+// A list that fits draws no scrollbar; one that does not, draws one.
+const short = new ListView(["a", "b"]);
+short.layout(new Rect(0, 0, 10, 5));
+const shortBuf = new Buffer(10, 5);
+short.render(shortBuf);
+assert(!shortBuf.lines()[0].includes("▌"), "no scrollbar for two items in five rows");
+const longBuf = new Buffer(20, 10);
+list.render(longBuf);
+assert(longBuf.lines()[0].includes("▌"), "a scrollbar for a hundred items in ten rows");
+
+// An empty list answers nothing rather than panicking.
+const empty = new ListView([]);
+empty.layout(new Rect(0, 0, 10, 4));
+empty.handle(Event.makeKey("down", false, false, false));
+assert(empty.selected === 0, "an empty list keeps its selection at zero");
+const emptyBuf = new Buffer(10, 4);
+empty.render(emptyBuf);
+assert(emptyBuf.lines()[0] === "          ", "an empty list draws blanks");
+
+println("0012-listview ok");

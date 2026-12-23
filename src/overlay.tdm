@@ -1,0 +1,306 @@
+// Things that sit on top: a modal, a confirm, a toast.
+//
+// A modal is a rectangle, a panel, an optional body and its own focus ring. Its
+// ring is the whole point: while a modal is open the screen behind it still
+// draws, and nothing behind it can be typed into or clicked, because the loop
+// asks the modal first and the modal swallows what it does not use.
+//
+// A toast is not modal: it sits in a corner, it expires, and it takes no input.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget, Text, Panel, Stack } from "./widget.tdm";
+import { FocusRing } from "./focus.tdm";
+import { Axis, Align, Edges, fixed, flex } from "./layout.tdm";
+import { clip, clipWithEllipsis, textWidth } from "./width.tdm";
+
+export class Modal extends Widget {
+  title: string = "";
+  body: Widget | null = null;
+  theme: Theme = Theme.dark();
+  // The size it would like: clamped to the screen, and centred.
+  wantedWidth: number = 50;
+  wantedHeight: number = 9;
+  closeOnEscape: boolean = true;
+  onClose: (() => void) | null = null;
+  focus: FocusRing = new FocusRing();
+
+  constructor(title: string = "", body: Widget | null = null) {
+    super();
+    this.title = title;
+    this.body = body;
+    this.focusableFlag = false;
+  }
+
+  // The rectangle a modal takes on this screen: no wider than the screen and the
+  // margin it keeps, no taller, and centred.
+  placeIn(screen: Rect): Rect {
+    const width = Math.max(10, Math.min(this.wantedWidth, screen.w - 4));
+    const height = Math.max(3, Math.min(this.wantedHeight, screen.h - 2));
+    return new Rect(
+      screen.x + Math.floor((screen.w - width) / 2),
+      screen.y + Math.floor((screen.h - height) / 2),
+      width,
+      height
+    );
+  }
+
+  layout(rect: Rect): void {
+    super.layout(rect);
+    const body = this.body;
+    if (body === null) {
+      this.focus.set([]);
+      return;
+    }
+    const inner = new Rect(
+      this.rect.x + 2,
+      this.rect.y + 2,
+      Math.max(0, this.rect.w - 4),
+      Math.max(0, this.rect.h - 4)
+    );
+    body.layout(inner);
+    this.focus.set(leavesOf(body));
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    // Dim the screen behind the dialog, so the dialog is what the eye lands on.
+    buf.paint(new Rect(0, 0, buf.cols, buf.rows), COLOR_DEFAULT, this.theme.surface, 0);
+    const panel = new Panel(this.body);
+    panel.title = this.title;
+    panel.borderStyle = this.theme.borderFocused;
+    panel.fillStyle = this.theme.text;
+    panel.layout(this.rect);
+    panel.render(buf);
+  }
+
+  // A modal takes every event. What it does not use, nobody behind it gets.
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Key && event.name === "escape" && this.closeOnEscape) {
+      this.close();
+      return true;
+    }
+    if (this.focus.handle(event)) return true;
+    const current = this.focus.current;
+    if (current !== null) {
+      if (current.handle(event)) return true;
+    }
+    const body = this.body;
+    if (body !== null && body.handle(event)) return true;
+    return true;
+  }
+
+  close(): void {
+    const closed = this.onClose;
+    if (closed !== null) closed();
+  }
+
+  select(index: number): void {
+    if (index < 0 || index >= this.focus.items.length) return;
+    this.focus.index = index;
+    this.focus.set(this.focus.items);
+  }
+}
+
+// A row of widgets with a focusable order, which is what a modal's body needs to
+// walk from one control to the next.
+export class FocusArea extends Widget {
+  row: Stack;
+
+  constructor(children: Widget[]) {
+    super();
+    this.row = new Stack(Axis.Column);
+    for (const child of children) this.row.add(child, flex());
+  }
+
+  layout(rect: Rect): void {
+    super.layout(rect);
+    this.row.layout(this.rect);
+  }
+
+  arrange(): void {
+    this.row.layout(this.rect);
+  }
+
+  render(buf: Buffer): void {
+    this.row.render(buf);
+  }
+
+  handle(event: Event): boolean {
+    return this.row.handle(event);
+  }
+}
+
+// A question with two answers. Return or y is yes, escape or n is no, and the
+// answer arrives once, through `onAnswer`.
+export class Confirm extends Modal {
+  message: string = "";
+  yesLabel: string = "Yes";
+  noLabel: string = "No";
+  answerYes: boolean = true;
+  onAnswer: ((yes: boolean) => void) | null = null;
+
+  constructor(title: string = "", message: string = "") {
+    super(title, null);
+    this.message = message;
+    this.wantedWidth = 46;
+    this.wantedHeight = 8;
+    const text = new Text(message, this.theme.text);
+    text.wrap = true;
+    this.body = text;
+    this.answerYes = true;
+  }
+
+  handle(event: Event): boolean {
+    // y and n arrive as text, because that is what they are; a confirm reads
+    // them as answers only when the two letters are its whole vocabulary.
+    if (event.kind === EventKind.Text) {
+      const typed = event.text;
+      if (typed === "y" || typed === "Y") {
+        this.answer(true);
+        return true;
+      }
+      if (typed === "n" || typed === "N") {
+        this.answer(false);
+        return true;
+      }
+      return true;
+    }
+    if (event.kind === EventKind.Key) {
+      if (event.name === "left" || event.name === "right" || event.name === "tab") {
+        this.answerYes = !this.answerYes;
+        return true;
+      }
+      if (event.name === "y") {
+        this.answer(true);
+        return true;
+      }
+      if (event.name === "n" || (event.name === "escape" && this.closeOnEscape)) {
+        this.answer(false);
+        return true;
+      }
+      if (event.name === "return") {
+        this.answer(this.answerYes);
+        return true;
+      }
+      // Anything else a dialog body might want — a field inside a confirm, a
+      // list of choices — is the modal's to route.
+      return super.handle(event);
+    }
+    if (event.kind === EventKind.Mouse && event.action === "press") {
+      // The buttons sit on the last row inside the border, centred.
+      if (event.y === this.rect.bottom - 2) {
+        const middle = this.rect.x + Math.floor(this.rect.w / 2);
+        this.answer(event.x < middle);
+        return true;
+      }
+      return true;
+    }
+    return true;
+  }
+
+  answer(yes: boolean): void {
+    const answered = this.onAnswer;
+    if (answered !== null) answered(yes);
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    buf.paint(new Rect(0, 0, buf.cols, buf.rows), COLOR_DEFAULT, this.theme.surface, 0);
+    const panel = new Panel(this.body);
+    panel.title = this.title;
+    panel.borderStyle = this.theme.borderFocused;
+    panel.fillStyle = this.theme.text;
+    panel.layout(this.rect);
+    panel.render(buf);
+    const yes = " " + this.yesLabel + " ";
+    const no = " " + this.noLabel + " ";
+    const gap = 4;
+    const total = textWidth(yes) + gap + textWidth(no);
+    let x = this.rect.x + Math.floor((this.rect.w - total) / 2);
+    const y = this.rect.bottom - 2;
+    const yesStyle = this.answerYes ? this.theme.selection : this.theme.dim;
+    const noStyle = this.answerYes ? this.theme.dim : this.theme.selection;
+    buf.set(x, y, yes, yesStyle.fg, yesStyle.bg, yesStyle.attrs);
+    x += textWidth(yes) + gap;
+    buf.set(x, y, no, noStyle.fg, noStyle.bg, noStyle.attrs);
+    // The hint goes on the row above the buttons, so it cannot be mistaken for
+    // one of them.
+    buf.set(
+      this.rect.x + 2,
+      this.rect.bottom - 3,
+      "y / n, or ← → and return",
+      this.theme.placeholder.fg,
+      COLOR_DEFAULT,
+      0
+    );
+  }
+}
+
+// A message that goes away by itself.
+export class Toast {
+  text: string = "";
+  style: Style = new Style();
+  // Where it sits: "bottom-right", "top-right", "bottom-left", "top-left".
+  corner: string = "bottom-right";
+  expiresAt: number = 0;
+  width: number = 0;
+
+  constructor(text: string, style: Style = new Style(), ttl: number = 2500) {
+    this.text = text;
+    this.style = style;
+    this.expiresAt = Date.now() + ttl;
+    this.width = textWidth(text) + 4;
+  }
+
+  expired(now: number): boolean {
+    return now >= this.expiresAt;
+  }
+
+  render(buf: Buffer): void {
+    if (buf.cols < 6 || buf.rows < 3) return;
+    const width = Math.min(this.width, Math.max(6, buf.cols - 2));
+    const x = this.corner.endsWith("left") ? 1 : buf.cols - width - 1;
+    const y = this.corner.startsWith("top") ? 1 : buf.rows - 2;
+    if (y < 0 || x < 0) return;
+    buf.fill(new Rect(x, y, width, 1), this.style.fg, this.style.bg, this.style.attrs);
+    buf.set(
+      x + 2,
+      y,
+      clipWithEllipsis(this.text, width - 4),
+      this.style.fg,
+      this.style.bg,
+      this.style.attrs
+    );
+  }
+}
+
+// The focusable widgets under a widget, in the order they were declared: what a
+// modal's own ring walks.
+export fn leavesOf(widget: Widget): Widget[] {
+  if (widget is Stack) {
+    const stack = widget as Stack;
+    const out: Widget[] = [];
+    for (const child of stack.children) {
+      for (const leaf of leavesOf(child)) out.push(leaf);
+    }
+    return out;
+  }
+  if (widget is Panel) {
+    const panel = widget as Panel;
+    const child = panel.child;
+    if (child === null) return [];
+    return leavesOf(child);
+  }
+  if (widget is FocusArea) {
+    const area = widget as FocusArea;
+    const out: Widget[] = [];
+    for (const child of area.row.children) {
+      for (const leaf of leavesOf(child)) out.push(leaf);
+    }
+    return out;
+  }
+  return [widget];
+}

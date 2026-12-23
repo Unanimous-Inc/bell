@@ -1,0 +1,136 @@
+// A field you type into: the cursor, the selection, and the editing keys.
+//
+// The value is addressed by code point throughout, so a wide glyph is one step.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event, EventKind } from "../../src/input.tdm";
+import { InputField } from "../../src/inputfield.tdm";
+
+fn typed(field: InputField, text: string): void {
+  field.handle(Event.makeText(text, false, false));
+}
+
+fn key(field: InputField, name: string, ctrl: boolean, shift: boolean): void {
+  field.handle(Event.makeKey(name, ctrl, false, shift));
+}
+
+const field = new InputField("hello");
+field.layout(new Rect(0, 0, 20, 1));
+assert(field.cursor === 5, "the cursor starts at the end");
+
+// Typing inserts at the cursor.
+typed(field, "!");
+assert(field.value === "hello!", "typing appends");
+
+// Left and right move by one, home and end by the whole value.
+key(field, "left", false, false);
+assert(field.cursor === 5, "left moves one back");
+key(field, "home", false, false);
+assert(field.cursor === 0, "home is the start");
+typed(field, ">");
+assert(field.value === ">hello!", "inserting in the middle, got " + field.value);
+key(field, "end", false, false);
+assert(field.cursor === field.value.length, "end is the end");
+
+// Backspace deletes before the cursor, delete after it.
+key(field, "backspace", false, false);
+assert(field.value === ">hello", "backspace removed the last character");
+key(field, "home", false, false);
+key(field, "delete", false, false);
+assert(field.value === "hello", "delete removed the first character, got " + field.value);
+
+// Shift extends a selection, and typing replaces it.
+key(field, "end", false, false);
+key(field, "left", false, true);
+key(field, "left", false, true);
+assert(field.hasSelection, "shift-left selects");
+assert(
+  field.selectionStart === 3 && field.selectionEnd === 5,
+  "the selection is the last two: " + String(field.selectionStart) + "-" + String(field.selectionEnd)
+);
+typed(field, "p!");
+assert(field.value === "help!", "typing replaced the selection, got " + field.value);
+assert(!field.hasSelection, "and the selection is gone");
+
+// ctrl-a selects everything, ctrl-k kills to the end, ctrl-u to the start.
+key(field, "a", true, false);
+assert(field.selectionStart === 0 && field.selectionEnd === 5, "ctrl-a selects all");
+key(field, "k", true, false);
+assert(field.value === "", "ctrl-k killed the selection, got [" + field.value + "]");
+
+const words = new InputField("one two three");
+words.layout(new Rect(0, 0, 20, 1));
+key(words, "left", true, false);
+assert(words.cursor === 8, "ctrl-left is the start of the last word, got " + String(words.cursor));
+key(words, "w", true, false);
+assert(
+  words.value === "one three",
+  "ctrl-w deleted the word before the cursor, got [" + words.value + "]"
+);
+key(words, "end", false, false);
+key(words, "w", true, false);
+assert(
+  words.value === "one ",
+  "ctrl-w at the end deletes the last word, got [" + words.value + "]"
+);
+
+// A paste is inserted where the cursor is, and a newline in a single-line field
+// becomes a space rather than a line the cursor cannot reach.
+const pasted = new InputField("");
+pasted.layout(new Rect(0, 0, 40, 1));
+pasted.handle(Event.makeText("first\nsecond", false, true));
+assert(pasted.value === "first second", "a pasted newline is a space, got [" + pasted.value + "]");
+
+// Return submits once, with the value.
+let submitted = "";
+const named = new InputField("x");
+named.onSubmit = (value: string): void => {
+  submitted = value;
+};
+key(named, "return", false, false);
+assert(submitted === "x", "return submitted the value");
+
+// A mask hides the characters but not their number.
+const secret = new InputField("hunter2");
+secret.masked = true;
+assert(
+  secret.display() === "•••••••",
+  "the mask is one dot per character, got " + secret.display()
+);
+
+// Rendering: the cursor is drawn where the next character will go, and the field
+// scrolls so the cursor stays inside a narrow rectangle.
+const drawn = new InputField("abcdef");
+drawn.layout(new Rect(0, 0, 6, 1));
+drawn.focusableFlag = true;
+drawn.focusedFlag = true;
+key(drawn, "end", false, false);
+const buf = new Buffer(6, 1);
+drawn.render(buf);
+const line = buf.lines()[0];
+assert(line.length === 6, "the row is the rectangle's width");
+assert(line.startsWith(" "), "the text starts one cell in, got [" + line + "]");
+assert(line.includes("f"), "the cursor is on the last character, got [" + line + "]");
+
+// A placeholder shows while the value is empty, and goes away when it is not.
+const empty = new InputField("", "name…");
+empty.layout(new Rect(0, 0, 12, 1));
+const emptyBuf = new Buffer(12, 1);
+empty.render(emptyBuf);
+assert(
+  emptyBuf.lines()[0].includes("name"),
+  "the placeholder is drawn, got [" + emptyBuf.lines()[0] + "]"
+);
+typed(empty, "a");
+empty.render(emptyBuf);
+assert(!emptyBuf.lines()[0].includes("name…"), "typing replaces the placeholder");
+
+// A wide glyph moves by one step, not by one byte.
+const wide = new InputField("日本");
+wide.layout(new Rect(0, 0, 10, 1));
+key(wide, "left", false, false);
+assert(wide.cursor === 1, "the cursor stepped over one glyph, got " + String(wide.cursor));
+key(wide, "backspace", false, false);
+assert(wide.value === "本", "one glyph was deleted, got [" + wide.value + "]");
+
+println("0013-inputfield ok");

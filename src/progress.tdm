@@ -1,0 +1,109 @@
+// A spinner and a progress bar: the two ways to say "working".
+//
+// Neither owns a clock. A spinner is advanced by whoever ticks it — the loop, on
+// a timer — and a bar is set to a value. That keeps animation out of the
+// widgets, where a hidden widget would still be asking for frames.
+
+import { Buffer } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT } from "./color.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, padTo, textWidth } from "./width.tdm";
+
+const SPINNER_FRAMES: string[] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+export class Spinner extends Widget {
+  frame: number = 0;
+  theme: Theme = Theme.dark();
+  label: string = "";
+  frames: string[] = SPINNER_FRAMES;
+
+  constructor(label: string = "") {
+    super();
+    this.label = label;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const width = 1 + (this.label === "" ? 0 : 1 + textWidth(this.label));
+    return [Math.min(maxW, width), 1];
+  }
+
+  // One frame on. The caller decides how often: 80-120ms reads as motion.
+  advance(): void {
+    this.frame = (this.frame + 1) % this.frames.length;
+  }
+
+  get glyph(): string {
+    return this.frames[this.frame % this.frames.length];
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    buf.set(this.rect.x, this.rect.y, this.glyph, this.theme.accent.fg, this.theme.accent.bg, 0);
+    if (this.label !== "") {
+      buf.set(
+        this.rect.x + 2,
+        this.rect.y,
+        clip(this.label, this.rect.w - 2),
+        this.theme.text.fg,
+        this.theme.text.bg,
+        0
+      );
+    }
+  }
+}
+
+export class ProgressBar extends Widget {
+  // 0 to 1. A value outside that is clamped rather than drawn outside the bar.
+  value: number = 0;
+  label: string = "";
+  theme: Theme = Theme.dark();
+  filled: string = "█";
+  empty: string = "░";
+  showPercent: boolean = true;
+
+  constructor(value: number = 0, label: string = "") {
+    super();
+    this.value = value;
+    this.label = label;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [Math.min(maxW, Math.max(10, textWidth(this.label) + 10)), 1];
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const percentWidth = this.showPercent ? 5 : 0;
+    const labelWidth = this.label === "" ? 0 : textWidth(this.label) + 1;
+    const barWidth = Math.max(1, this.rect.w - percentWidth - labelWidth);
+    const clamped = this.value < 0 ? 0 : this.value > 1 ? 1 : this.value;
+    const filledCells = Math.round(clamped * barWidth);
+    let x = this.rect.x;
+    if (this.label !== "") {
+      buf.set(x, this.rect.y, this.label + " ", this.theme.text.fg, this.theme.text.bg, 0);
+      x += labelWidth;
+    }
+    for (let i = 0; i < barWidth; i++) {
+      const on = i < filledCells;
+      buf.set(
+        x + i,
+        this.rect.y,
+        on ? this.filled : this.empty,
+        on ? this.theme.accent.fg : this.theme.border.fg,
+        COLOR_DEFAULT,
+        0
+      );
+    }
+    if (this.showPercent) {
+      buf.set(
+        x + barWidth,
+        this.rect.y,
+        padTo(String(Math.round(clamped * 100)) + "%", percentWidth, "right"),
+        this.theme.dim.fg,
+        COLOR_DEFAULT,
+        0
+      );
+    }
+  }
+}

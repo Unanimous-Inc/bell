@@ -1,0 +1,89 @@
+// Focus: which widget is taking the keyboard, and the order tab walks through.
+//
+// The ring is built from the widgets themselves — every focusable leaf in the
+// order a screen declares them — so a program does not keep a second list that
+// can fall out of step with its layout. Tab moves forward, shift-tab back, and
+// either way wraps around.
+//
+// A modal does not use this ring. It brings its own, which is how a dialog traps
+// the keyboard: the screen behind it is still drawn, and cannot be typed into.
+
+import { Event, EventKind } from "./input.tdm";
+import { Widget } from "./widget.tdm";
+
+export class FocusRing {
+  items: Widget[] = [];
+  index: number = -1;
+  // Called when the focus moves, so a widget can repaint its border.
+  onChange: ((focused: Widget | null) => void) | null = null;
+
+  constructor(items: Widget[] = []) {
+    this.set(items);
+  }
+
+  set(items: Widget[]): void {
+    const focusable: Widget[] = [];
+    for (const widget of items) {
+      if (widget.focusable) focusable.push(widget);
+    }
+    this.items = focusable;
+    if (this.items.length === 0) {
+      this.index = -1;
+      return;
+    }
+    if (this.index < 0 || this.index >= this.items.length) this.index = 0;
+    this.apply();
+  }
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  get current(): Widget | null {
+    if (this.index < 0 || this.index >= this.items.length) return null;
+    return this.items[this.index];
+  }
+
+  focus(widget: Widget): boolean {
+    for (let i = 0; i < this.items.length; i++) {
+      if (this.items[i] === widget) {
+        this.index = i;
+        this.apply();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  next(): void {
+    if (this.items.length === 0) return;
+    this.index = (this.index + 1) % this.items.length;
+    this.apply();
+  }
+
+  prev(): void {
+    if (this.items.length === 0) return;
+    this.index = (this.index + this.items.length - 1) % this.items.length;
+    this.apply();
+  }
+
+  private apply(): void {
+    for (let i = 0; i < this.items.length; i++) this.items[i].focusedFlag = i === this.index;
+    const focused = this.current;
+    const changed = this.onChange;
+    if (changed !== null) changed(focused);
+  }
+
+  // Tab and shift-tab, and nothing else: a widget that wants a tab key can
+  // consume it first, because the ring is asked last.
+  handle(event: Event): boolean {
+    if (event.kind !== EventKind.Key) return false;
+    if (event.name !== "tab") return false;
+    // ctrl-tab and alt-tab belong to the program, which can use them for a
+    // different kind of switch.
+    if (event.ctrl || event.alt) return false;
+    if (event.shift) this.prev();
+    else this.next();
+    return true;
+  }
+}
