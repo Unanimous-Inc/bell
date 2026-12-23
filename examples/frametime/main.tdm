@@ -1,0 +1,94 @@
+// Frame timing while a progress bar animates: what a frame costs, end to end.
+//
+//   tandem build examples/frametime/main.tdm -o frametime && ./frametime [frames]
+//
+// The bar moves every 16 ms and the loop draws at 60 fps. Each frame's cost is
+// measured around `paint()` — clear, the widget render, the diff, and the write
+// to the terminal — so the numbers include everything a frame does. When the
+// run ends the terminal is restored and the summary is printed to stdout.
+//
+// Under a loaded box the numbers move with the load; that is what the load
+// average in the printout is for.
+
+import {
+  App, Theme, Panel, Stack, Spinner, ProgressBar, Text, Event, EventKind,
+  Axis, Edges, fixed, flex,
+} from "../../src/main.tdm";
+
+const total = argv.length > 0 ? parseInt(String(argv[0]), 10) : 300;
+
+const app = new App({ fps: 60, mouse: false });
+const theme = Theme.vivid();
+app.theme = theme;
+
+const spinner = new Spinner("rendering");
+const bar = new ProgressBar(0, "frame");
+const note = new Text("", theme.dim);
+const heading = new Text("bell — frame time", theme.heading);
+
+const column = new Stack(Axis.Column);
+column.add(heading, fixed(1));
+column.add(note, fixed(1));
+column.add(spinner, fixed(1));
+column.add(bar, fixed(1));
+const panel = new Panel(column);
+panel.padded = Edges.all(1);
+panel.borderStyle = theme.borderFocused;
+panel.fillStyle = theme.text.withBg(theme.surface);
+app.root = panel;
+
+// frameCost holds the cost of the frame that just finished: "paint" measures
+// the frame, so reading it in onFrame means one frame behind, which is exact
+// once the run is over.
+let samples: number[] = [];
+let bytes: number[] = [];
+let frame = 0;
+let started = false;
+
+fn summarise(values: number[]): string {
+  if (values.length === 0) return "none";
+  const sorted: number[] = [];
+  for (const v of values) sorted.push(v);
+  sorted.sort((a: number, b: number): number => a - b);
+  const at = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+  let sum = 0;
+  for (const v of sorted) sum += v;
+  return "mean " + (sum / sorted.length).toFixed(3) + "ms  p50 " + at(0.5).toFixed(3) + "ms  p95 " + at(0.95).toFixed(3) +
+    "ms  p99 " + at(0.99).toFixed(3) + "ms  max " + sorted[sorted.length - 1].toFixed(3) + "ms";
+}
+
+app.onFrame = (a: App): void => {
+  if (started) {
+    samples.push(a.lastFrameMs);
+    bytes.push(a.lastBytes);
+  }
+  started = true;
+  frame++;
+  spinner.advance();
+  bar.value = (frame % 200) / 200;
+  note.text = "frame " + String(frame) + " of " + String(total) + "   last " + a.lastFrameMs.toFixed(3) + "ms   bytes " + String(a.lastBytes);
+  if (frame >= total) a.quit();
+};
+
+app.setInterval(() => {
+  app.requestFrame();
+}, 16);
+
+app.onEvent = (a: App, event: Event): boolean => {
+  if (event.kind === EventKind.Key && event.name === "q") {
+    a.quit();
+    return true;
+  }
+  return false;
+};
+
+app.run();
+
+let totalBytes = 0;
+for (const b of bytes) totalBytes += b;
+println("frames=" + String(samples.length));
+println("frame_cost " + summarise(samples));
+println("bytes_per_frame mean=" + (bytes.length === 0 ? "0" : (totalBytes / bytes.length).toFixed(1)));
+println("app_stats frames=" + String(app.stats().frames) + " meanMs=" + Number(app.stats().meanMs).toFixed(3) + " maxMs=" + Number(app.stats().maxMs).toFixed(3));
+const load: number[] = os.loadavg();
+println("loadavg=" + load[0].toFixed(2));

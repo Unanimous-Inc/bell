@@ -1,0 +1,178 @@
+// A form: three fields, a choice, a switch, validation on submit, and a summary
+// of what was sent.
+//
+//   tandem build examples/form/main.tdm -o form && ./form
+//
+// tab and shift-tab move between controls, space toggles the switch, return
+// submits, q quits when a field does not have the focus and ctrl-c always does.
+
+import {
+  App, Style, Theme, Text, Panel, Stack, Divider, InputField, Tabs, Event, EventKind,
+  leavesOf, Axis, Edges, fixed, flex,
+} from "../../src/main.tdm";
+
+const app = new App({ mouse: true, paste: true });
+const theme = Theme.dark();
+app.theme = theme;
+
+const name = new InputField("", "Ada Lovelace");
+const email = new InputField("", "ada@example.com");
+const note = new InputField("", "anything else?");
+const role = new Tabs(["Engineer", "Designer", "Manager", "Support"]);
+role.theme = theme;
+let subscribed = true;
+let errors: string[] = [];
+let submitted: string = "";
+
+fn label(text: string): Text {
+  return new Text(text, theme.dim);
+}
+
+fn errorFor(field: string): Text {
+  for (const line of errors) {
+    if (line.startsWith(field + ":")) return new Text(line.slice(field.length + 1), theme.error);
+  }
+  return new Text("", theme.error);
+}
+
+const nameError = errorFor("name");
+const emailError = errorFor("email");
+const switchLine = new Text("", theme.text);
+const summaryTitle = new Text("", theme.heading);
+const summary = new Text("", theme.text);
+summary.wrap = true;
+
+const switchLabel = label("notify me");
+
+const fields = new Stack(Axis.Column);
+fields.add(label("name"), fixed(1));
+fields.add(name, fixed(1));
+fields.add(nameError, fixed(1));
+fields.add(label("email"), fixed(1));
+fields.add(email, fixed(1));
+fields.add(emailError, fixed(1));
+fields.add(label("role"), fixed(1));
+fields.add(role, fixed(2));
+fields.add(switchLabel, fixed(1));
+fields.add(switchLine, fixed(1));
+fields.add(label("note"), fixed(1));
+fields.add(note, fixed(1));
+
+const formPanel = new Panel(fields);
+formPanel.title = "new account";
+formPanel.padded = Edges.symmetric(2, 1);
+formPanel.borderStyle = theme.borderFocused;
+formPanel.fillStyle = theme.text.withBg(theme.surface);
+
+const summaryPanel = new Panel(summary);
+summaryPanel.title = "would send";
+summaryPanel.padded = Edges.symmetric(2, 1);
+summaryPanel.borderStyle = theme.border;
+summaryPanel.fillStyle = theme.text.withBg(theme.surface);
+
+const body = new Stack(Axis.Row);
+body.add(formPanel, flex(3));
+body.add(summaryPanel, flex(2));
+
+const title = new Text("bell — form", theme.heading);
+const help = new Text("tab moves · space toggles · return submits · q quits", theme.dim);
+
+const page = new Stack(Axis.Column);
+page.add(title, fixed(1));
+page.add(body, flex());
+page.add(help, fixed(1));
+app.root = page;
+
+fn validate(): boolean {
+  errors = [];
+  if (name.value.trim() === "") errors.push("name: a name is required");
+  const value = email.value.trim();
+  if (value === "") errors.push("email: an email is required");
+  else if (!value.includes("@") || !value.includes(".")) errors.push("email: that does not look like an address");
+  return errors.length === 0;
+}
+
+fn submit(): void {
+  if (!validate()) {
+    app.toast("not sent: fix the errors", 1800);
+    refreshErrors();
+    app.requestFrame();
+    return;
+  }
+  errors = [];
+  refreshErrors();
+  submitted = [
+    "name: " + name.value,
+    "email: " + email.value,
+    "role: " + role.labels[role.active],
+    "notify: " + (subscribed ? "yes" : "no"),
+    "note: " + (note.value === "" ? "(empty)" : note.value),
+  ].join("\n");
+  summary.text = submitted;
+  summaryTitle.text = "submitted";
+  app.toast("sent", 1500);
+  app.requestFrame();
+}
+
+fn refreshErrors(): void {
+  nameError.text = "";
+  emailError.text = "";
+  switchLine.text = subscribed ? "[x] yes, send me updates" : "[ ] no updates";
+  for (const line of errors) {
+    if (line.startsWith("name:")) nameError.text = line.slice(5);
+    if (line.startsWith("email:")) emailError.text = line.slice(6);
+  }
+}
+
+name.onSubmit = (value: string): void => {
+  app.focus.focus(email);
+  app.requestFrame();
+};
+email.onSubmit = (value: string): void => {
+  submit();
+};
+note.onSubmit = (value: string): void => {
+  submit();
+};
+
+app.onEvent = (a: App, event: Event): boolean => {
+  const typing = a.focus.current === name || a.focus.current === email || a.focus.current === note;
+  if (!typing) {
+    const name = event.kind === EventKind.Key ? event.name : event.kind === EventKind.Text ? event.text : "";
+    if (name === "q") {
+      a.quit();
+      return true;
+    }
+    if (name === " ") {
+      subscribed = !subscribed;
+      refreshErrors();
+      a.requestFrame();
+      return true;
+    }
+    if (name === "return") {
+      submit();
+      return true;
+    }
+  }
+  // Ctrl-s submits from anywhere, including from inside a field.
+  if (event.kind === EventKind.Key && event.name === "s" && event.ctrl) {
+    submit();
+    return true;
+  }
+  return false;
+};
+
+app.onFrame = (a: App): void => {
+  // The form's right-hand pane keeps the last answer in view until the next
+  // submit, and says what would be sent before that.
+  if (submitted === "") {
+    summaryTitle.text = "would send";
+    summary.text = "nothing yet — fill the form and press return";
+  }
+  title.text = "bell — form   " + (errors.length > 0 ? "errors: " + String(errors.length) : "ready");
+};
+
+refreshErrors();
+app.focus.set(leavesOf(page));
+app.focus.focus(name);
+app.run();
