@@ -222,6 +222,31 @@ export class Buffer {
     return cx;
   }
 
+  // One cell, written directly: a single-width glyph and its two colours.
+  //
+  // `set` is for text — it walks code points, measures each one's width, rides
+  // combining marks on the cell before and clips at the edge, and all of that
+  // is work a renderer that already knows its glyph pays for nothing. A
+  // painter that has one glyph per cell calls this, and out-of-range cells are
+  // dropped rather than clipped.
+  put(
+    x: number,
+    y: number,
+    glyph: string,
+    fg: number = COLOR_DEFAULT,
+    bg: number = COLOR_DEFAULT,
+    attrs: number = 0
+  ): void {
+    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
+    const i = y * this.cols + x;
+    this.unlink(x, y);
+    this.ch[i] = glyph;
+    this.fg[i] = fg;
+    this.bg[i] = bg;
+    this.at[i] = attrs;
+    this.lk[i] = "";
+  }
+
   // A cell written with a style value, hyperlink included.
   setStyled(x: number, y: number, text: string, style: Style): number {
     if (style.link !== "") {
