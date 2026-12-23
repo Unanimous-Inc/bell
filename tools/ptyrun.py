@@ -24,6 +24,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vt import Parser
 
 
+def unescape(text):
+    """\u001b, \x1b, \n, \t and \\ in a step, so a key sequence can be written
+    the way it reads."""
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            if nxt == "u" and i + 5 < len(text) + 1:
+                out.append(chr(int(text[i + 2:i + 6], 16)))
+                i += 6
+                continue
+            if nxt == "x" and i + 3 < len(text) + 1:
+                out.append(chr(int(text[i + 2:i + 4], 16)))
+                i += 4
+                continue
+            mapping = {"n": "\n", "t": "\t", "r": "\r", "e": "\x1b", "\\": "\\", "0": "\x00"}
+            if nxt in mapping:
+                out.append(mapping[nxt])
+                i += 2
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def set_size(fd, cols, rows):
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
@@ -95,7 +122,7 @@ def main():
             elif text.startswith("sig:"):
                 os.kill(pid, getattr(signal, text[4:]))
             elif text:
-                os.write(master, text.encode("utf-8"))
+                os.write(master, unescape(text).encode("utf-8"))
             label = labels[step_index] if step_index < len(labels) else (text if text else "step %d" % step_index)
             step_index += 1
             # let the program paint the frame this step caused

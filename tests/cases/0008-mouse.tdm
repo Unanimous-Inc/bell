@@ -1,0 +1,51 @@
+// Pointer events: presses, releases, the wheel, and a drag — in cells counted
+// from zero, with the button that caused the motion.
+
+import { Input, EventKind } from "../../src/input.tdm";
+
+fn eventsFor(bytes: string): any[] {
+  tui.feed(bytes);
+  const input = new Input();
+  return input.drain();
+}
+
+const press = eventsFor("\x1b[<0;10;5M");
+assert(press.length === 1, "one event for one report");
+assert(press[0].kind === EventKind.Mouse, "a pointer report is a mouse event");
+assert(press[0].action === "press" && press[0].button === 0, "left button down");
+assert(
+  press[0].x === 9 && press[0].y === 4,
+  "the cell is counted from zero, got " + String(press[0].x) + "," + String(press[0].y)
+);
+
+const release = eventsFor("\x1b[<0;10;5m");
+assert(release[0].action === "release" && release[0].button === 0, "left button up");
+
+const right = eventsFor("\x1b[<2;1;1M");
+assert(right[0].button === 2, "the right button is 2");
+
+const wheelUp = eventsFor("\x1b[<64;3;4M");
+assert(wheelUp[0].action === "wheel" && wheelUp[0].wheel === 1, "wheel up is +1");
+const wheelDown = eventsFor("\x1b[<65;3;4M");
+assert(wheelDown[0].action === "wheel" && wheelDown[0].wheel === -1, "wheel down is -1");
+
+// Motion while a button is held belongs to that button, which is what a drag is.
+const drag = eventsFor("\x1b[<32;7;8M");
+assert(
+  drag[0].action === "move" && drag[0].button === 0,
+  "a drag with the left button held, got " + drag[0].action + " " + String(drag[0].button)
+);
+
+// Modifiers ride on the report rather than replacing the button.
+const shifted = eventsFor("\x1b[<4;1;1M");
+assert(
+  shifted[0].button === 0 && shifted[0].shift === true,
+  "shift-click keeps its button and its shift"
+);
+const ctrled = eventsFor("\x1b[<16;1;1M");
+assert(
+  ctrled[0].button === 0 && ctrled[0].ctrl === true,
+  "ctrl-click keeps its button and its ctrl"
+);
+
+println("0008-mouse ok");

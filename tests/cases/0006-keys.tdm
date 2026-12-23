@@ -1,0 +1,85 @@
+// Keys and text are different events, and a key carries its modifiers.
+//
+// The bytes go through `tui.feed`, so what is tested is the path a program's
+// input really takes: the terminal's bytes, the runtime's parse, and bell's own
+// reading of the sequences the runtime does not name.
+
+import { Input, EventKind } from "../../src/input.tdm";
+
+fn eventsFor(bytes: string): any[] {
+  tui.feed(bytes);
+  const input = new Input();
+  return input.drain();
+}
+
+// A printable character is text, not a key: a field that wants typing must not
+// have to know that "a" is also a key name.
+const typed = eventsFor("a");
+assert(typed.length === 1, "one event for one character");
+assert(typed[0].kind === EventKind.Text, "a printable character is text");
+assert(typed[0].text === "a", "the text is a");
+
+const upper = eventsFor("A");
+assert(upper[0].kind === EventKind.Text && upper[0].text === "A", "a capital is its own text");
+
+// A control letter is a key with ctrl, and no text at all.
+const chord = eventsFor("\x01");
+assert(chord[0].kind === EventKind.Key, "ctrl-a is a key");
+assert(chord[0].name === "a" && chord[0].ctrl === true, "ctrl-a is a with ctrl");
+assert(chord[0].text === "", "a chord inputs no text");
+
+// Named keys, and the modifiers that ride on them.
+const up = eventsFor("\x1b[A");
+assert(up[0].kind === EventKind.Key && up[0].name === "up", "up is up");
+const ctrlUp = eventsFor("\x1b[1;5A");
+assert(
+  ctrlUp[0].kind === EventKind.Key && ctrlUp[0].name === "up" && ctrlUp[0].ctrl === true,
+  "ctrl-up is up with ctrl"
+);
+const shiftTab = eventsFor("\x1b[Z");
+assert(
+  shiftTab[0].kind === EventKind.Key && shiftTab[0].name === "tab" && shiftTab[0].shift === true,
+  "shift-tab keeps its shift"
+);
+
+// The Kitty keyboard protocol: `CSI <code> ; <mods> u`. The runtime names no
+// key of this form, so it arrives as raw bytes and bell decides.
+const kittyCtrlA = eventsFor("\x1b[97;5u");
+assert(
+  kittyCtrlA[0].kind === EventKind.Key && kittyCtrlA[0].name === "a" && kittyCtrlA[0].ctrl === true,
+  "kitty ctrl-a"
+);
+const kittyAltX = eventsFor("\x1b[120;3u");
+assert(
+  kittyAltX[0].kind === EventKind.Key && kittyAltX[0].name === "x" && kittyAltX[0].alt === true,
+  "kitty alt-x"
+);
+const kittyReturn = eventsFor("\x1b[13u");
+assert(kittyReturn[0].kind === EventKind.Key && kittyReturn[0].name === "return", "kitty return");
+const kittyArrow = eventsFor("\x1b[57352u");
+assert(kittyArrow[0].name === "up", "kitty's functional code for up, got " + kittyArrow[0].name);
+const kittyShifted = eventsFor("\x1b[97:65;2u");
+assert(
+  kittyShifted[0].kind === EventKind.Text && kittyShifted[0].text === "A",
+  "kitty's shifted key is the text it typed, got " + kittyShifted[0].text
+);
+const kittyRelease = eventsFor("\x1b[97;5:3u");
+assert(kittyRelease[0].release === true, "kitty event type 3 is a release");
+const kittyRepeat = eventsFor("\x1b[97;5:2u");
+assert(kittyRepeat[0].repeat === true, "kitty event type 2 is a repeat");
+
+// Space is text when it types a space and a key when it is a chord.
+const space = eventsFor(" ");
+assert(space[0].kind === EventKind.Text && space[0].text === " ", "space types a space");
+const ctrlSpace = eventsFor("\x00");
+assert(
+  ctrlSpace[0].kind === EventKind.Key && ctrlSpace[0].name === "space" && ctrlSpace[0].ctrl === true,
+  "ctrl-space is a key"
+);
+
+// A sequence nobody here understands is dropped, and counted rather than
+// reported as a key: a device-attribute answer is not input.
+const unknown = eventsFor("\x1b[?62;22c");
+assert(unknown.length === 0, "an unknown report is not an event");
+
+println("0006-keys ok");

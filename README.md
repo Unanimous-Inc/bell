@@ -48,6 +48,34 @@ screen.buf.set(0, 0, "jello");   // was "hello"
 const bytes = screen.render();   // "\x1b[1;1H\x1b[0mj\x1b[?25l"
 ```
 
+## Events
+
+A program gets one kind of thing from the loop: an `Event`. Keys carry their
+modifiers and their name; text is its own event, so a field that wants typing
+never has to know that `a` is also a key code; the pointer arrives with the cell
+it is over, the button that caused it, and whether it moved; a bracketed paste is
+one event however many reads it took; a resize and a focus change are events
+too.
+
+```tandem
+app.onKey = (a: App, event: Event): boolean => {
+  if (event.kind === EventKind.Text) { field.type(event.text); return true; }
+  if (event.name === "up" && event.ctrl) { page(-1); return true; }
+  return false;
+};
+
+app.onMouse = (a: App, event: Event): boolean => {
+  if (event.action === "wheel") { scroll(event.wheel); return true; }
+  return false;
+};
+```
+
+The Kitty keyboard protocol is used when the terminal answers for it, which is
+how `ctrl-up`, `shift-enter` and a key's release become visible at all; on a
+terminal without it, `alt-x` still arrives, as the escape byte the terminal
+sends. Sequences a program has no meaning for — a device-attribute answer, a
+mode report — are dropped rather than reported as keys.
+
 ## Colour
 
 Colours are 24-bit, and they degrade instead of failing. A terminal that
@@ -64,8 +92,8 @@ landed.
 | Unit | What it adds | State |
 |---|---|---|
 | 1 | package skeleton, cell buffer, diffing writer, colour degradation, terminal modes, the loop | landed |
-| 2 | input: keys and modifiers, Kitty keyboard protocol, text, mouse, wheel, paste, resize, focus | next |
-| 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | |
+| 2 | input: keys and modifiers, Kitty keyboard protocol, text, mouse, wheel, paste, resize, focus | landed |
+| 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | next |
 | 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | |
 | 5 | the three example applications, their captures, frame timings, `docs/api.md` | |
 
