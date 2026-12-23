@@ -1,0 +1,99 @@
+// Focus: tab walks the focusable widgets in the order they were declared, and a
+// modal takes the keyboard while it is open.
+
+import { Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { Widget, Text, Panel, Stack } from "../../src/widget.tdm";
+import { InputField } from "../../src/inputfield.tdm";
+import { ListView } from "../../src/listview.tdm";
+import { FocusRing } from "../../src/focus.tdm";
+import { Modal, Confirm, leavesOf } from "../../src/overlay.tdm";
+import { Axis, fixed, flex } from "../../src/layout.tdm";
+
+const name = new InputField("", "name");
+const email = new InputField("", "email");
+const note = new Text("a label is not focusable");
+const list = new ListView(["one", "two"]);
+const column = new Stack(Axis.Column);
+column.add(note, fixed(1));
+column.add(name, fixed(1));
+column.add(email, fixed(1));
+column.add(list, flex());
+column.layout(new Rect(0, 0, 30, 10));
+
+// The ring is built from the widgets, so a non-focusable widget is skipped.
+const ring = new FocusRing(leavesOf(column));
+assert(ring.size === 3, "three focusable widgets, got " + String(ring.size));
+assert(ring.current === name, "the first is focused to start");
+
+ring.next();
+assert(ring.current === email, "tab moves to the second");
+assert(name.focusedFlag === false && email.focusedFlag === true, "the flags follow the ring");
+ring.next();
+assert(ring.current === list, "then the list");
+ring.next();
+assert(ring.current === name, "and it wraps around");
+
+ring.prev();
+assert(ring.current === list, "shift-tab goes back, wrapping too");
+
+// The ring handles tab itself, and nothing else.
+assert(ring.handle(Event.makeKey("tab", false, false, false)) === true, "tab is the ring's");
+assert(ring.handle(Event.makeKey("tab", true, false, false)) === false, "ctrl-tab is not");
+
+// A modal brings its own ring: the widgets behind it are not reachable.
+const first = new InputField("first");
+const second = new InputField("second");
+const body = new Stack(Axis.Column);
+body.add(first, fixed(1));
+body.add(second, fixed(1));
+const modal = new Confirm("confirm", "are you sure?");
+modal.layout(new Rect(0, 0, 40, 10));
+
+const modalFields = new Stack(Axis.Column);
+modalFields.add(first, fixed(1));
+modalFields.add(second, fixed(1));
+const dialog = new Modal("dialog", null);
+dialog.body = modalFields;
+dialog.layout(new Rect(5, 2, 30, 9));
+assert(
+  dialog.focus.size === 2,
+  "the modal's ring has its own two fields, got " + String(dialog.focus.size)
+);
+dialog.handle(Event.makeKey("tab", false, false, false));
+assert(dialog.focus.current === second, "tab inside the modal moves inside it");
+
+// Escape closes the modal through onClose, and the modal swallows everything
+// else so the screen behind it never sees a key.
+let closed = 0;
+dialog.onClose = (): void => {
+  closed++;
+};
+assert(
+  dialog.handle(Event.makeKey("escape", false, false, false)) === true,
+  "escape is the modal's"
+);
+assert(closed === 1, "escape closed it");
+assert(
+  dialog.handle(Event.makeKey("x", false, false, false)) === true,
+  "the modal swallows a plain key too"
+);
+
+// A confirm answers yes or no exactly once, by key, and by click.
+let answered = -1;
+const question = new Confirm("delete", "delete this file?");
+question.layout(new Rect(5, 2, 40, 10));
+question.onAnswer = (yes: boolean): void => {
+  answered = yes ? 1 : 0;
+};
+question.handle(Event.makeKey("right", false, false, false));
+assert(question.answerYes === false, "right moves to No");
+question.handle(Event.makeKey("return", false, false, false));
+assert(answered === 0, "return answered the selected button");
+question.onAnswer = (yes: boolean): void => {
+  answered = yes ? 1 : 0;
+};
+question.handle(Event.makeKey("y", false, false, false));
+assert(answered === 1, "y is yes");
+
+println("0015-focus ok");

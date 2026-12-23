@@ -1,0 +1,92 @@
+// The small widgets: a spinner that is advanced by its caller, a bar that is set
+// to a value, tabs that elide rather than shift, and a log that follows itself
+// only while the reader is at the bottom.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { Spinner, ProgressBar } from "../../src/progress.tdm";
+import { Tabs } from "../../src/tabs.tdm";
+import { LogPane } from "../../src/logpane.tdm";
+
+// A spinner is a frame index: nothing moves unless somebody ticks it.
+const spinner = new Spinner("working");
+spinner.layout(new Rect(0, 0, 12, 1));
+const first = spinner.glyph;
+spinner.advance();
+assert(spinner.glyph !== first, "a tick changes the glyph");
+const buf = new Buffer(12, 1);
+spinner.render(buf);
+assert(buf.lines()[0].includes("working"), "the label is drawn, got [" + buf.lines()[0] + "]");
+
+// A bar fills in proportion, and a value outside 0..1 is clamped rather than
+// drawn outside the rectangle.
+const bar = new ProgressBar(0.5, "load");
+bar.layout(new Rect(0, 0, 24, 1));
+const barBuf = new Buffer(24, 1);
+bar.render(barBuf);
+const barLine = barBuf.lines()[0];
+assert(barLine.includes("50%"), "the percentage is drawn, got [" + barLine + "]");
+assert(barLine.includes("█") && barLine.includes("░"), "half filled");
+bar.value = 2;
+bar.render(barBuf);
+assert(
+  barBuf.lines()[0].includes("100%"),
+  "a value over one is clamped, got [" + barBuf.lines()[0] + "]"
+);
+bar.value = 0;
+bar.render(barBuf);
+assert(barBuf.lines()[0].includes("0%"), "and under zero");
+
+// Tabs: the active one is the selected one, arrows change it, and a strip too
+// narrow for its labels is elided.
+const tabs = new Tabs(["one", "two", "three"]);
+tabs.layout(new Rect(0, 0, 40, 2));
+let chosen = -1;
+tabs.onSelect = (index: number): void => {
+  chosen = index;
+};
+tabs.handle(Event.makeKey("right", false, false, false));
+assert(tabs.active === 1 && chosen === 1, "right changes tab");
+tabs.handle(Event.makeKey("end", false, false, false));
+assert(tabs.active === 2, "end is the last tab");
+
+const narrowTabs = new Tabs(["alpha", "beta", "gamma", "delta"]);
+narrowTabs.layout(new Rect(0, 0, 18, 2));
+const tabsBuf = new Buffer(18, 2);
+narrowTabs.render(tabsBuf);
+assert(
+  tabsBuf.lines()[0].includes("…"),
+  "a strip that does not fit is elided, got [" + tabsBuf.lines()[0] + "]"
+);
+assert(!tabsBuf.lines()[0].includes("delta"), "and the label that did not fit is not there");
+
+// A log follows the newest line, and stops following when the reader scrolls
+// back — reading must not be interrupted by what arrives next.
+const log = new LogPane(50);
+log.layout(new Rect(0, 0, 20, 4));
+for (let i = 0; i < 10; i++) log.info("line " + String(i));
+const logBuf = new Buffer(20, 4);
+log.render(logBuf);
+assert(
+  logBuf.lines()[3].startsWith("line 9"),
+  "the newest line is at the bottom, got [" + logBuf.lines()[3] + "]"
+);
+log.handle(Event.makeKey("pageup", false, false, false));
+assert(log.follow === false, "scrolling back stops following");
+const before = log.offset;
+log.info("line 10");
+log.render(logBuf);
+assert(log.offset === before, "a new line no longer drags the view, got " + String(log.offset));
+log.handle(Event.makeKey("end", false, false, false));
+assert(log.follow === true, "end returns to following");
+log.render(logBuf);
+assert(logBuf.lines()[3].startsWith("line 10"), "and the newest line is shown again");
+
+// The log keeps a bound, so a program that logs forever does not grow forever.
+const bounded = new LogPane(3);
+bounded.layout(new Rect(0, 0, 20, 3));
+for (let i = 0; i < 10; i++) bounded.info("l" + String(i));
+assert(bounded.lines.length === 3, "the limit holds, got " + String(bounded.lines.length));
+assert(bounded.lines[2].text === "l9", "and the newest line is kept");
+
+println("0016-progress ok");

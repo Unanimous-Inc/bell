@@ -73,3 +73,12 @@ export {
   wrappedLines }
 from "./layout.tdm";
 export { Widget, Frame, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
+export { Theme } from "./theme.tdm";
+export { FocusRing } from "./focus.tdm";
+export { ListView } from "./listview.tdm";
+export { InputField } from "./inputfield.tdm";
+export { Table } from "./table.tdm";
+export { Tabs } from "./tabs.tdm";
+export { Spinner, ProgressBar } from "./progress.tdm";
+export { LogPane, LogLine } from "./logpane.tdm";
+export { Modal, Confirm, Toast, FocusArea, leavesOf } from "./overlay.tdm";

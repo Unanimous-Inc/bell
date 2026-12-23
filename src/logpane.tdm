@@ -1,0 +1,141 @@
+// A log pane: lines that arrive over time, with the newest in view unless the
+// reader has scrolled back to look at something.
+//
+// Scrolling away from the bottom stops the view from following new lines, which
+// is the behaviour a person expects from a log: reading must not be interrupted
+// by whatever just arrived. Returning to the last line turns following back on.
+
+import { Buffer } from "./buffer.tdm";
+import { Style } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip } from "./width.tdm";
+
+export class LogLine {
+  text: string = "";
+  style: Style = new Style();
+
+  constructor(text: string, style: Style) {
+    this.text = text;
+    this.style = style;
+  }
+}
+
+export class LogPane extends Widget {
+  lines: LogLine[] = [];
+  offset: number = 0;
+  follow: boolean = true;
+  // How many lines to keep. A log that grows without a bound is a leak with a
+  // scrollbar.
+  limit: number = 1000;
+  theme: Theme = Theme.dark();
+  title: string = "";
+
+  constructor(limit: number = 1000) {
+    super();
+    this.limit = limit;
+    this.focusableFlag = true;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [maxW, maxH];
+  }
+
+  get visible(): number {
+    return Math.max(1, this.rect.h);
+  }
+
+  add(text: string, style: Style = new Style()): void {
+    this.lines.push(new LogLine(text, style));
+    while (this.lines.length > this.limit) this.lines.shift();
+    if (this.follow) this.toBottom();
+  }
+
+  info(text: string): void {
+    this.add(text, this.theme.text);
+  }
+
+  warn(text: string): void {
+    this.add(text, this.theme.warning);
+  }
+
+  error(text: string): void {
+    this.add(text, this.theme.error);
+  }
+
+  toBottom(): void {
+    this.follow = true;
+    this.offset = Math.max(0, this.lines.length - this.visible);
+  }
+
+  scrollBy(delta: number): void {
+    let next = this.offset + delta;
+    const max = Math.max(0, this.lines.length - this.visible);
+    if (next < 0) next = 0;
+    if (next > max) next = max;
+    this.offset = next;
+    // Being at the last line turns following back on; being anywhere else turns
+    // it off, so the view cannot be dragged away twice.
+    this.follow = this.lines.length > 0 && this.offset >= max;
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.scrollBy(-event.wheel * 3);
+        return true;
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    if (event.name === "pagedown") {
+      this.scrollBy(this.visible);
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.scrollBy(-this.visible);
+      return true;
+    }
+    if (event.name === "down") {
+      this.scrollBy(1);
+      return true;
+    }
+    if (event.name === "up") {
+      this.scrollBy(-1);
+      return true;
+    }
+    if (event.name === "end") {
+      this.toBottom();
+      return true;
+    }
+    if (event.name === "home") {
+      this.follow = false;
+      this.offset = 0;
+      return true;
+    }
+    return false;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    // The view is anchored to the bottom while following, so a line arriving
+    // while the pane is drawing does not leave a blank row at the end.
+    if (this.follow) this.offset = Math.max(0, this.lines.length - this.visible);
+    const height = this.rect.h;
+    for (let row = 0; row < height; row++) {
+      const index = this.offset + row;
+      if (index >= this.lines.length) break;
+      const line = this.lines[index];
+      buf.set(
+        this.rect.x,
+        this.rect.y + row,
+        clip(line.text, this.rect.w),
+        line.style.fg,
+        line.style.bg,
+        line.style.attrs
+      );
+    }
+  }
+}

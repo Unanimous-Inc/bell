@@ -12,8 +12,13 @@
 
 import { Screen } from "./render.tdm";
 import { Terminal, TerminalOptions } from "./term.tdm";
-import { ColorMode } from "./color.tdm";
+import { ColorMode, Style, COLOR_DEFAULT } from "./color.tdm";
 import { Event, EventKind, Input } from "./input.tdm";
+import { Rect } from "./buffer.tdm";
+import { Widget } from "./widget.tdm";
+import { FocusRing } from "./focus.tdm";
+import { Modal, Toast } from "./overlay.tdm";
+import { Theme } from "./theme.tdm";
 
 export interface AppOptions {
   fps?: number;
@@ -72,6 +77,13 @@ export class App {
   timers: Timer[] = [];
   resizeFlag: boolean = false;
   input: Input = new Input();
+  // A screen can be handed to the loop instead of drawn by onFrame: the loop
+  // lays it out at the terminal's size and walks it for the focus ring.
+  root: Widget | null = null;
+  focus: FocusRing = new FocusRing();
+  modals: Modal[] = [];
+  toasts: Toast[] = [];
+  theme: Theme = Theme.dark();
   lastEvent: Event | null = null;
   private nextTimerId: number = 1;
   private nextPaintAt: number = 0;
@@ -217,8 +229,38 @@ export class App {
       this.running = false;
       return;
     }
+    // A modal is the only thing that sees an event while it is open: that is
+    // what trapping the keyboard means.
+    const modal = this.modal;
+    if (modal !== null) {
+      modal.handle(event);
+      this.requestFrame();
+      return;
+    }
+    // The program's own handler comes next, so a shortcut works from anywhere —
+    // including while a text field has the focus. It answers false to pass the
+    // event on.
     const all = this.onEvent;
-    if (all !== null && all(this, event)) return;
+    if (all !== null && all(this, event)) {
+      this.requestFrame();
+      return;
+    }
+    const root = this.root;
+    if (root !== null) {
+      const focused = this.focus.current;
+      if (focused !== null && focused.handle(event)) {
+        this.requestFrame();
+        return;
+      }
+      if (this.focus.handle(event)) {
+        this.requestFrame();
+        return;
+      }
+      if (root.handle(event)) {
+        this.requestFrame();
+        return;
+      }
+    }
     if (event.kind === EventKind.Resize) return;
     const keyed = this.onKey;
     if (keyed !== null && (event.kind === EventKind.Key || event.kind === EventKind.Text)) {
@@ -240,10 +282,11 @@ export class App {
     }
   }
 
+  // Timers run between frames, in the order they came due: a timer is a
+  // request for a frame with a time on it, never a thread of its own.
   private runDueTimers(): void {
     if (this.timers.length === 0) return;
     const now = nowMs();
-    let anyDue = false;
     const due: Timer[] = [];
     for (const timer of this.timers) {
       if (timer.at <= now) due.push(timer);
@@ -256,17 +299,22 @@ export class App {
         this.clearTimer(timer.id);
       }
       timer.callback();
-      anyDue = true;
     }
-    if (anyDue) this.dirty = true;
+    this.dirty = true;
   }
 
   // One frame: ask the program to draw, then send only what changed.
   paint(): void {
     const started = nowMs();
     this.screen.buf.clear();
+    const root = this.root;
+    if (root !== null) {
+      root.layout(new Rect(0, 0, this.screen.cols, this.screen.rows));
+      root.render(this.screen.buf);
+    }
     const draw = this.onFrame;
     if (draw !== null) draw(this);
+    this.renderOverlays();
     const bytes = this.screen.render();
     this.lastBytes = bytes.length;
     this.term.write(bytes);
@@ -283,6 +331,67 @@ export class App {
     } else {
       this.nextPaintAt = ended;
     }
+  }
+
+  // The modal on top of the stack, or null.
+  get modal(): Modal | null {
+    if (this.modals.length === 0) return null;
+    return this.modals[this.modals.length - 1];
+  }
+
+  // A modal takes the keyboard, the pointer and the focus ring while it is open;
+  // the screen behind it keeps drawing.
+  openModal(modal: Modal): Modal {
+    const rect = modal.placeIn(new Rect(0, 0, this.screen.cols, this.screen.rows));
+    modal.layout(rect);
+    this.modals.push(modal);
+    this.requestFrame();
+    return modal;
+  }
+
+  closeModal(): void {
+    if (this.modals.length === 0) return;
+    this.modals.pop();
+    const top = this.modal;
+    if (top !== null) {
+      const rect = top.placeIn(new Rect(0, 0, this.screen.cols, this.screen.rows));
+      top.layout(rect);
+    }
+    this.requestFrame();
+  }
+
+  // A message in a corner that expires on its own frame. It is not modal: it
+  // takes no input and does not stop anything behind it.
+  toast(text: string, ms: number = 2500): void {
+    const accent = this.theme.accent;
+    const style = new Style(
+      accent.fg,
+      this.theme.surface === COLOR_DEFAULT ? accent.bg : this.theme.surface,
+      accent.attrs
+    );
+    this.toasts.push(new Toast(text, style, ms));
+    if (this.toasts.length > 4) this.toasts.shift();
+    this.requestFrame();
+  }
+
+  private renderOverlays(): void {
+    const now = Date.now();
+    if (this.toasts.length > 0) this.dirty = true;
+    const kept: Toast[] = [];
+    for (const toast of this.toasts) {
+      if (!toast.expired(now)) kept.push(toast);
+    }
+    if (kept.length !== this.toasts.length) this.dirty = true;
+    this.toasts = kept;
+    const screenRect = new Rect(0, 0, this.screen.cols, this.screen.rows);
+    for (const modal of this.modals) {
+      modal.theme = this.theme;
+      // Placed again every frame, so a dialog is centred in the window it is in
+      // now rather than the one it was opened in.
+      modal.layout(modal.placeIn(screenRect));
+      modal.render(this.screen.buf);
+    }
+    for (const toast of this.toasts) toast.render(this.screen.buf);
   }
 
   // Milliseconds per frame since the loop started, and the worst frame.

@@ -1,0 +1,103 @@
+// The look the widgets share.
+//
+// A theme is a set of styles, not a stylesheet: every widget takes its colours
+// from one of these, so a program that swaps the theme changes the whole screen
+// without touching a widget. Three themes ship — dark, light and mono — and a
+// program can build its own by setting fields.
+
+import { Style, ansi, rgb, ATTR_BOLD, ATTR_DIM, ATTR_UNDERLINE, ATTR_REVERSE, COLOR_DEFAULT } from "./color.tdm";
+
+export class Theme {
+  name: string = "dark";
+  text: Style = new Style();
+  dim: Style = new Style();
+  heading: Style = new Style();
+  border: Style = new Style();
+  borderFocused: Style = new Style();
+  title: Style = new Style();
+  selection: Style = new Style();
+  header: Style = new Style();
+  accent: Style = new Style();
+  success: Style = new Style();
+  warning: Style = new Style();
+  error: Style = new Style();
+  placeholder: Style = new Style();
+  surface: number = COLOR_DEFAULT;
+
+  static dark(): Theme {
+    const theme = new Theme();
+    theme.name = "dark";
+    theme.text = Style.make(ansi(252), COLOR_DEFAULT);
+    theme.dim = Style.make(ansi(245), COLOR_DEFAULT);
+    theme.heading = Style.make(ansi(255), COLOR_DEFAULT, ATTR_BOLD);
+    theme.border = Style.make(ansi(240), COLOR_DEFAULT);
+    theme.borderFocused = Style.make(ansi(111), COLOR_DEFAULT);
+    theme.title = Style.make(ansi(111), COLOR_DEFAULT, ATTR_BOLD);
+    theme.selection = Style.make(ansi(236), ansi(111), ATTR_BOLD);
+    theme.header = Style.make(ansi(250), COLOR_DEFAULT, ATTR_BOLD | ATTR_UNDERLINE);
+    theme.accent = Style.make(ansi(111), COLOR_DEFAULT);
+    theme.success = Style.make(ansi(114), COLOR_DEFAULT);
+    theme.warning = Style.make(ansi(179), COLOR_DEFAULT);
+    theme.error = Style.make(ansi(203), COLOR_DEFAULT);
+    theme.placeholder = Style.make(ansi(243), COLOR_DEFAULT, ATTR_DIM);
+    theme.surface = ansi(234);
+    return theme;
+  }
+
+  static light(): Theme {
+    const theme = new Theme();
+    theme.name = "light";
+    theme.text = Style.make(ansi(234), COLOR_DEFAULT);
+    theme.dim = Style.make(ansi(243), COLOR_DEFAULT);
+    theme.heading = Style.make(ansi(232), COLOR_DEFAULT, ATTR_BOLD);
+    theme.border = Style.make(ansi(250), COLOR_DEFAULT);
+    theme.borderFocused = Style.make(ansi(25), COLOR_DEFAULT);
+    theme.title = Style.make(ansi(25), COLOR_DEFAULT, ATTR_BOLD);
+    theme.selection = Style.make(ansi(255), ansi(25), ATTR_BOLD);
+    theme.header = Style.make(ansi(236), COLOR_DEFAULT, ATTR_BOLD | ATTR_UNDERLINE);
+    theme.accent = Style.make(ansi(25), COLOR_DEFAULT);
+    theme.success = Style.make(ansi(28), COLOR_DEFAULT);
+    theme.warning = Style.make(ansi(130), COLOR_DEFAULT);
+    theme.error = Style.make(ansi(160), COLOR_DEFAULT);
+    theme.placeholder = Style.make(ansi(246), COLOR_DEFAULT, ATTR_DIM);
+    theme.surface = ansi(254);
+    return theme;
+  }
+
+  // No colour at all: what `NO_COLOR` and `TERM=dumb` get, and what a program
+  // can ask for by name. Attribute-only means the screen still reads.
+  static mono(): Theme {
+    const theme = new Theme();
+    theme.name = "mono";
+    theme.text = Style.make(COLOR_DEFAULT, COLOR_DEFAULT);
+    theme.dim = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_DIM);
+    theme.heading = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD);
+    theme.border = Style.make(COLOR_DEFAULT, COLOR_DEFAULT);
+    theme.borderFocused = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD);
+    theme.title = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD);
+    theme.selection = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_REVERSE);
+    theme.header = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD | ATTR_UNDERLINE);
+    theme.accent = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD);
+    theme.success = Style.make(COLOR_DEFAULT, COLOR_DEFAULT);
+    theme.warning = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD);
+    theme.error = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_BOLD | ATTR_UNDERLINE);
+    theme.placeholder = Style.make(COLOR_DEFAULT, COLOR_DEFAULT, ATTR_DIM);
+    theme.surface = COLOR_DEFAULT;
+    return theme;
+  }
+
+  // Truecolour for a terminal that has it: the same roles, a wider palette.
+  static vivid(): Theme {
+    const theme = Theme.dark();
+    theme.name = "vivid";
+    theme.selection = Style.make(rgb(12, 18, 28), rgb(96, 165, 250), ATTR_BOLD);
+    theme.borderFocused = Style.make(rgb(96, 165, 250), COLOR_DEFAULT);
+    theme.title = Style.make(rgb(96, 165, 250), COLOR_DEFAULT, ATTR_BOLD);
+    theme.accent = Style.make(rgb(125, 211, 252), COLOR_DEFAULT);
+    theme.success = Style.make(rgb(74, 222, 128), COLOR_DEFAULT);
+    theme.warning = Style.make(rgb(251, 191, 36), COLOR_DEFAULT);
+    theme.error = Style.make(rgb(248, 113, 113), COLOR_DEFAULT);
+    theme.surface = rgb(17, 24, 39);
+    return theme;
+  }
+}

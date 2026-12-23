@@ -1,0 +1,310 @@
+// A field you type into.
+//
+// The cursor is a code-point index, so an emoji or a CJK glyph moves one step
+// and never splits in half. The selection is an anchor and the cursor: shift and
+// an arrow extends it, typing replaces it, and there is one `replace` for both,
+// so no editing key has to know whether anything was selected.
+//
+// The field scrolls itself horizontally to keep the cursor visible, which is the
+// only way a value longer than its rectangle is usable.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT, ATTR_REVERSE } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, textWidth } from "./width.tdm";
+
+export class InputField extends Widget {
+  value: string = "";
+  cursor: number = 0;
+  anchor: number = 0;
+  offset: number = 0;
+  placeholder: string = "";
+  masked: boolean = false;
+  theme: Theme = Theme.dark();
+  // Called on every change, and on return.
+  onChange: ((value: string) => void) | null = null;
+  onSubmit: ((value: string) => void) | null = null;
+
+  constructor(value: string = "", placeholder: string = "") {
+    super();
+    this.value = value;
+    this.placeholder = placeholder;
+    this.cursor = value.length;
+    this.anchor = this.cursor;
+    this.focusableFlag = true;
+  }
+
+  get hasSelection(): boolean {
+    return this.anchor !== this.cursor;
+  }
+
+  get selectionStart(): number {
+    return this.anchor < this.cursor ? this.anchor : this.cursor;
+  }
+
+  get selectionEnd(): number {
+    return this.anchor < this.cursor ? this.cursor : this.anchor;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const width = this.placeholder !== "" && this.value === "" ? textWidth(this.placeholder) : textWidth(this.value);
+    return [Math.min(maxW, Math.max(1, width + 1)), 1];
+  }
+
+  selectAll(): void {
+    this.anchor = 0;
+    this.cursor = this.value.length;
+  }
+
+  clearSelection(): void {
+    this.anchor = this.cursor;
+  }
+
+  // Everything that changes the value goes through here: a selection is
+  // replaced, and what was typed takes its place.
+  replace(text: string): void {
+    const start = this.selectionStart;
+    const end = this.selectionEnd;
+    const before = this.value.slice(0, start);
+    const after = this.value.slice(end);
+    this.value = before + text + after;
+    this.cursor = start + text.length;
+    this.anchor = this.cursor;
+    this.changed();
+  }
+
+  private changed(): void {
+    const changed = this.onChange;
+    if (changed !== null) changed(this.value);
+  }
+
+  insert(text: string): void {
+    this.replace(sanitise(text));
+  }
+
+  deleteSelection(): boolean {
+    if (!this.hasSelection) return false;
+    this.replace("");
+    return true;
+  }
+
+  backspace(): void {
+    if (this.deleteSelection()) return;
+    if (this.cursor === 0) return;
+    this.cursor -= 1;
+    this.anchor = this.cursor;
+    this.replaceAt(this.cursor, this.cursor + 1, "");
+  }
+
+  deleteForward(): void {
+    if (this.deleteSelection()) return;
+    if (this.cursor >= this.value.length) return;
+    this.replaceAt(this.cursor, this.cursor + 1, "");
+  }
+
+  // Deleting without moving the cursor first: `replace` moves it, and a
+  // backspace must leave it where it was.
+  private replaceAt(start: number, end: number, text: string): void {
+    const before = this.value.slice(0, start);
+    const after = this.value.slice(end);
+    this.value = before + text + after;
+    this.anchor = this.cursor;
+    this.changed();
+  }
+
+  moveTo(index: number, extend: boolean): void {
+    let next = index;
+    if (next < 0) next = 0;
+    if (next > this.value.length) next = this.value.length;
+    this.cursor = next;
+    if (!extend) this.anchor = next;
+  }
+
+  wordLeft(from: number): number {
+    let i = from;
+    while (i > 0 && this.value.slice(i - 1, i) === " ") i--;
+    while (i > 0 && this.value.slice(i - 1, i) !== " ") i--;
+    return i;
+  }
+
+  wordRight(from: number): number {
+    let i = from;
+    while (i < this.value.length && this.value.slice(i, i + 1) !== " ") i++;
+    while (i < this.value.length && this.value.slice(i, i + 1) === " ") i++;
+    return i;
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "press") {
+        // The column the pointer is on, counted from the text's own start.
+        this.moveTo(this.offset + (event.x - this.rect.x - 1), false);
+        return true;
+      }
+      return true;
+    }
+    if (event.kind === EventKind.Paste) {
+      this.insert(event.text);
+      return true;
+    }
+    if (event.kind === EventKind.Text) {
+      this.insert(event.text);
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    const extend = event.shift;
+    if (event.ctrl) {
+      if (event.name === "a") {
+        this.selectAll();
+        return true;
+      }
+      if (event.name === "u") {
+        // The end is where the cursor was: moving it first would leave nothing
+        // between the two positions to delete.
+        const end = this.cursor;
+        this.cursor = 0;
+        this.anchor = 0;
+        this.replaceAt(0, end, "");
+        return true;
+      }
+      if (event.name === "k") {
+        const from = this.selectionStart;
+        this.replaceAt(from, this.value.length, "");
+        this.cursor = from;
+        this.anchor = from;
+        return true;
+      }
+      if (event.name === "w") {
+        const end = this.cursor;
+        const start = this.wordLeft(end);
+        this.cursor = start;
+        this.anchor = start;
+        this.replaceAt(start, end, "");
+        return true;
+      }
+      if (event.name === "left") {
+        this.moveTo(this.wordLeft(this.cursor), extend);
+        return true;
+      }
+      if (event.name === "right") {
+        this.moveTo(this.wordRight(this.cursor), extend);
+        return true;
+      }
+      return false;
+    }
+    if (event.name === "left") {
+      this.moveTo(this.cursor - 1, extend);
+      return true;
+    }
+    if (event.name === "right") {
+      this.moveTo(this.cursor + 1, extend);
+      return true;
+    }
+    if (event.name === "home") {
+      this.moveTo(0, extend);
+      return true;
+    }
+    if (event.name === "end") {
+      this.moveTo(this.value.length, extend);
+      return true;
+    }
+    if (event.name === "backspace") {
+      this.backspace();
+      return true;
+    }
+    if (event.name === "delete") {
+      this.deleteForward();
+      return true;
+    }
+    if (event.name === "return") {
+      const submitted = this.onSubmit;
+      if (submitted !== null) submitted(this.value);
+      return true;
+    }
+    if (event.name === "space") {
+      this.insert(" ");
+      return true;
+    }
+    return false;
+  }
+
+  // The string as it is drawn: masked, or as itself.
+  display(): string {
+    if (!this.masked) return this.value;
+    let out = "";
+    for (let i = 0; i < this.value.length; i++) out += "•";
+    return out;
+  }
+
+  // How many columns of the value are hidden to the left, so the cursor stays
+  // inside the rectangle.
+  private scrollToCursor(width: number): number {
+    if (this.cursor < this.offset) this.offset = this.cursor;
+    if (this.cursor >= this.offset + width) this.offset = this.cursor - width + 1;
+    if (this.offset < 0) this.offset = 0;
+    return this.offset;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const width = Math.max(1, this.rect.w - 1);
+    const shown = this.display();
+    const offset = this.scrollToCursor(width);
+    const visible = shown.slice(offset, offset + width);
+    const style = this.focused ? this.theme.text : this.theme.dim;
+    buf.setPadded(this.rect.x, this.rect.y, " " + visible, this.rect.w, style);
+
+    if (this.value === "" && this.placeholder !== "") {
+      buf.set(
+        this.rect.x + 1,
+        this.rect.y,
+        clip(this.placeholder, width),
+        this.theme.placeholder.fg,
+        this.theme.placeholder.bg,
+        this.theme.placeholder.attrs
+      );
+    }
+
+    // The selection, drawn as a background over the columns it covers.
+    if (this.hasSelection) {
+      const from = Math.max(this.selectionStart, offset);
+      const to = Math.min(this.selectionEnd, offset + width);
+      for (let i = from; i < to; i++) {
+        buf.paint(
+          new Rect(this.rect.x + 1 + (i - offset), this.rect.y, 1, 1),
+          this.theme.selection.fg,
+          this.theme.selection.bg,
+          this.theme.selection.attrs
+        );
+      }
+      buf.set(this.rect.right - 1, this.rect.y, "◀", this.theme.accent.fg, style.bg, 0);
+    }
+
+    // The cursor is the cell after the character before it, which is where the
+    // next character will be typed.
+    if (this.focused) {
+      const column = this.rect.x + 1 + (this.cursor - offset);
+      if (column >= this.rect.x && column < this.rect.right) {
+        const ch = buf.get(column, this.rect.y);
+        buf.set(
+          column,
+          this.rect.y,
+          ch === "" ? " " : ch,
+          this.theme.selection.fg,
+          this.theme.selection.bg,
+          ATTR_REVERSE
+        );
+      }
+    }
+  }
+}
+
+// A pasted newline in a single-line field is a space: a field that is one row
+// tall cannot show a line break, and a value that holds one is a value whose
+// cursor can never be placed.
+fn sanitise(text: string): string {
+  return text.replace(/\r\n/g, " ").replace(/\n/g, " ").replace(/\r/g, " ").replace(/\t/g, " ");
+}

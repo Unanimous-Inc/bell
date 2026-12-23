@@ -79,6 +79,29 @@ A widget has a `rect`, a `margin`, `measure(maxW, maxH)` answering `[w, h]`,
 | `Spacer()` | Empty space that a layout can size. |
 | `Divider(style)` | A horizontal rule, with an optional `label`. |
 
+## Widgets
+
+| Widget | What it does |
+|---|---|
+| `ListView(items)` | `selected`, `offset`, `select(i)`, `itemAt(x, y)`. Arrows/`j`/`k`, page keys, home/end, the wheel (3 rows a notch) and click. `onSelect`, `onActivate`. Scrolls the selection into view. |
+| `InputField(value?, placeholder?)` | `value`, `cursor`, `anchor`, `insert(text)`, `selectAll()`, `display()`. Typing and paste insert; left/right/home/end (shift extends), ctrl-left/right by word, ctrl-a, ctrl-u, ctrl-k, ctrl-w, backspace, delete, return → `onSubmit`. `masked` shows one dot per character. |
+| `Table(columns, rows)` | `widths` (0 = flexible), `selected`, `sortColumn`, `ascending`, `requestSort(column)` → `onSort(column, ascending)`. Renders the header with ▲/▼, a rule, and rows. `onSelect`, `onActivate`, header click sorts. |
+| `Tabs(labels)` | `active`, `select(i)`, `onSelect`. Left/right/`h`/`l`/home/end, click. A strip that does not fit is elided with `…`. |
+| `Spinner(label?)` | `advance()` moves it one frame; the caller ticks it. |
+| `ProgressBar(value?, label?)` | `value` 0..1 (clamped), `label`, `showPercent`. |
+| `LogPane(limit?)` | `add(text, style)`, `info`, `warn`, `error`, `scrollBy(n)`, `toBottom()`, `follow`. Scrolls with the wheel/page keys; a new line follows only while the reader is at the bottom. |
+| `Modal(title, body?)` | `placeIn(screen)`, `open`, `focus` ring of its own, `close()` (→ `onClose`). `app.openModal(m)`, `app.closeModal()`, `app.modal`. Traps every event. |
+| `Confirm(title, message)` | `onAnswer(yes)`; `y`/`n`/return/escape, ←/→ or tab to choose, or a click on the buttons. |
+| `Toast(text, style?, ttl?)` | `app.toast(text, ms?)`; sits in a corner, expires on its own, takes no input. |
+| `FocusArea(children)` | A vertical stack a modal can walk its ring over. |
+| `Theme` | `Theme.dark()`, `Theme.light()`, `Theme.mono()`, `Theme.vivid()`; fields `text`, `dim`, `heading`, `border`, `borderFocused`, `title`, `selection`, `header`, `accent`, `success`, `warning`, `error`, `placeholder`, `surface`. |
+| `FocusRing(items)` | `set(items)`, `next()`, `prev()`, `focus(widget)`, `current`, `size`, `handle(event)` (tab/shift-tab only). |
+
+`App` also has `root` (a screen the loop lays out and renders for you),
+`focus` (the ring over `leavesOf(root)`), `openModal`, `closeModal`, `modal`,
+`toast` and `theme`. Dispatch order: modal → `onEvent` → the focused widget →
+the focus ring → the root → `onKey` / `onMouse` / `onPaste` / `onFocus`.
+
 ## Events (`src/input.tdm`)
 
 An `Event` has `kind` (`EventKind`), and then only the fields its kind uses:

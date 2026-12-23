@@ -78,12 +78,18 @@ def frame_filters(frame, width, height, tmpdir):
                 continue
             fg, _bg = fg_of(row[start])
             shifted = "".join(c["ch"] for c in row[start:end])
+            # drawtext trims a text file's leading whitespace, so the indent is
+            # carried by the x offset instead of by the text.
+            indent = len(shifted) - len(shifted.lstrip(" "))
+            shown = shifted[indent:]
+            trailing = len(shown) - len(shown.rstrip(" "))
+            body = shown[:len(shown) - trailing] if trailing else shown
             path = os.path.join(tmpdir, "r%d_%d.txt" % (y, start))
             with open(path, "w") as f:
-                f.write(shifted)
+                f.write(body)
             filters.append(
-                "drawtext=fontfile=%s:textfile=%s:fontcolor=%s:fontsize=%d:x=%d:y=%d"
-                % (FONT, escape(path), fg, FONT_SIZE, PAD_X + int(round(start * ADVANCE)), py + 2)
+                "drawtext=fontfile=%s:textfile=%s:fontcolor=%s:fontsize=%d:x=%d:y=%d:expansion=none"
+                % (FONT, escape(path), fg, FONT_SIZE, PAD_X + int(round((start + indent) * ADVANCE)), py + 2)
             )
     return filters
 
@@ -106,16 +112,15 @@ def main():
         for index, frame in enumerate(data["steps"]):
             if args.only and args.only not in frame["title"]:
                 continue
-            filters = frame_filters(frame, width, height, tmpdir)
-            chain = ",".join(filters) if filters else "null"
             name = "%s-%d.png" % (args.prefix, index)
             path = os.path.join(args.out_dir, name)
-            cmd = [
+            filters = frame_filters(frame, width, height, tmpdir)
+            chain = ",".join(filters) if filters else "null"
+            subprocess.run([
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "color=c=0x000000:s=%dx%d:d=1" % (width, height),
                 "-vf", chain, "-frames:v", "1", path,
-            ]
-            subprocess.run(cmd, check=True)
+            ], check=True)
             written.append(path)
     print("wrote %d images: %s" % (len(written), " ".join(written)))
     return written
