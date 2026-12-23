@@ -1,0 +1,6 @@
+bin/
+*.o
+*.ll
+*.tdm.bin
+build/
+examples/*/app

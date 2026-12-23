@@ -1,0 +1,5 @@
+# The bell package manifest: a terminal user interface for Tandem.
+# `tandem run <dir>` and `tandem build <dir>` use the entry module below.
+name  = "bell"
+entry = "src/main.tdm"
+deps  = []
