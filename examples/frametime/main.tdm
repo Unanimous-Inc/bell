@@ -10,10 +10,7 @@
 // Under a loaded box the numbers move with the load; that is what the load
 // average in the printout is for.
 
-import {
-  App, Theme, Panel, Stack, Spinner, ProgressBar, Text, Event, EventKind,
-  Axis, Edges, fixed, flex,
-} from "../../src/main.tdm";
+import { App, Theme, Panel, Stack, Spinner, ProgressBar, Text, Event, EventKind, Axis, Edges, fixed, flex } from "../../src/main.tdm";
 
 const total = argv.length > 0 ? parseInt(String(argv[0]), 10) : 300;
 
@@ -53,8 +50,7 @@ fn summarise(values: number[]): string {
   const at = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   let sum = 0;
   for (const v of sorted) sum += v;
-  return "mean " + (sum / sorted.length).toFixed(3) + "ms  p50 " + at(0.5).toFixed(3) + "ms  p95 " + at(0.95).toFixed(3) +
-    "ms  p99 " + at(0.99).toFixed(3) + "ms  max " + sorted[sorted.length - 1].toFixed(3) + "ms";
+  return "mean " + (sum / sorted.length).toFixed(3) + "ms  p50 " + at(0.5).toFixed(3) + "ms  p95 " + at(0.95).toFixed(3) + "ms  p99 " + at(0.99).toFixed(3) + "ms  max " + sorted[sorted.length - 1].toFixed(3) + "ms";
 }
 
 app.onFrame = (a: App): void => {
@@ -70,9 +66,12 @@ app.onFrame = (a: App): void => {
   if (frame >= total) a.quit();
 };
 
-app.setInterval(() => {
-  app.requestFrame();
-}, 16);
+app.setInterval(
+  () => {
+    app.requestFrame();
+  },
+  16
+);
 
 app.onEvent = (a: App, event: Event): boolean => {
   if (event.kind === EventKind.Key && event.name === "q") {
@@ -88,7 +87,11 @@ let totalBytes = 0;
 for (const b of bytes) totalBytes += b;
 println("frames=" + String(samples.length));
 println("frame_cost " + summarise(samples));
-println("bytes_per_frame mean=" + (bytes.length === 0 ? "0" : (totalBytes / bytes.length).toFixed(1)));
-println("app_stats frames=" + String(app.stats().frames) + " meanMs=" + Number(app.stats().meanMs).toFixed(3) + " maxMs=" + Number(app.stats().maxMs).toFixed(3));
+println(
+  "bytes_per_frame mean=" + (bytes.length === 0 ? "0" : (totalBytes / bytes.length).toFixed(1))
+);
+println(
+  "app_stats frames=" + String(app.stats().frames) + " meanMs=" + Number(app.stats().meanMs).toFixed(3) + " maxMs=" + Number(app.stats().maxMs).toFixed(3)
+);
 const load: number[] = os.loadavg();
 println("loadavg=" + load[0].toFixed(2));

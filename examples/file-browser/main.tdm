@@ -7,9 +7,24 @@
 // parent, / filters what is listed, q quits.
 
 import {
-  App, Rect, Style, Theme, Text, Panel, Stack, Divider, ListView, InputField, Event, EventKind,
-  leavesOf, Axis, Edges, fixed, flex,
-} from "../../src/main.tdm";
+  App,
+  Rect,
+  Style,
+  Theme,
+  Text,
+  Panel,
+  Stack,
+  Divider,
+  ListView,
+  InputField,
+  Event,
+  EventKind,
+  leavesOf,
+  Axis,
+  Edges,
+  fixed,
+  flex }
+from "../../src/main.tdm";
 
 class Entry {
   name: string;
@@ -134,10 +149,12 @@ fn refresh(): void {
     if (filter !== "" && !name.toLowerCase().includes(filter.toLowerCase())) continue;
     fresh.push(entryFor(name));
   }
-  fresh.sort((a: Entry, b: Entry): number => {
-    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-  });
+  fresh.sort(
+    (a: Entry, b: Entry): number => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    }
+  );
   const previous: string = list.selected < entries.length ? entries[list.selected].name : "";
   entries = fresh;
   const labels: string[] = [];

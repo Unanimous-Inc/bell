@@ -7,9 +7,23 @@
 // submits, q quits when a field does not have the focus and ctrl-c always does.
 
 import {
-  App, Style, Theme, Text, Panel, Stack, Divider, InputField, Tabs, Event, EventKind,
-  leavesOf, Axis, Edges, fixed, flex,
-} from "../../src/main.tdm";
+  App,
+  Style,
+  Theme,
+  Text,
+  Panel,
+  Stack,
+  Divider,
+  InputField,
+  Tabs,
+  Event,
+  EventKind,
+  leavesOf,
+  Axis,
+  Edges,
+  fixed,
+  flex }
+from "../../src/main.tdm";
 
 const app = new App({ mouse: true, paste: true });
 const theme = Theme.dark();
@@ -106,7 +120,7 @@ fn submit(): void {
     "email: " + email.value,
     "role: " + role.labels[role.active],
     "notify: " + (subscribed ? "yes" : "no"),
-    "note: " + (note.value === "" ? "(empty)" : note.value),
+    "note: " + (note.value === "" ? "(empty)" : note.value)
   ].join("\n");
   summary.text = submitted;
   summaryTitle.text = "submitted";

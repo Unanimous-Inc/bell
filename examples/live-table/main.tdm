@@ -7,9 +7,27 @@
 // the sort column, space pauses the feed, p pauses too, q quits.
 
 import {
-  App, Style, Theme, Text, Panel, Stack, Divider, Table, Spinner, ProgressBar, Event, EventKind,
-  leavesOf, Axis, Edges, fixed, flex, drawBorder, BORDER_ROUND, Rect,
-} from "../../src/main.tdm";
+  App,
+  Style,
+  Theme,
+  Text,
+  Panel,
+  Stack,
+  Divider,
+  Table,
+  Spinner,
+  ProgressBar,
+  Event,
+  EventKind,
+  leavesOf,
+  Axis,
+  Edges,
+  fixed,
+  flex,
+  drawBorder,
+  BORDER_ROUND,
+  Rect }
+from "../../src/main.tdm";
 
 class Row {
   name: string;
@@ -19,7 +37,14 @@ class Row {
   requests: number;
   state: string;
 
-  constructor(name: string, host: string, cpu: number, memory: number, requests: number, state: string) {
+  constructor(
+    name: string,
+    host: string,
+    cpu: number,
+    memory: number,
+    requests: number,
+    state: string
+  ) {
     this.name = name;
     this.host = host;
     this.cpu = cpu;
@@ -46,7 +71,7 @@ let rows: Row[] = [
   new Row("accounts", "eu-1", 52, 980, 940, "up"),
   new Row("search", "us-2", 71, 1540, 610, "degraded"),
   new Row("billing", "eu-1", 18, 340, 220, "up"),
-  new Row("media", "us-2", 63, 2210, 410, "up"),
+  new Row("media", "us-2", 63, 2210, 410, "up")
 ];
 
 const table = new Table(["service", "host", "cpu %", "memory MB", "requests/s", "state"], []);
@@ -96,17 +121,19 @@ fn cell(row: Row, column: number): string {
 fn sortBy(column: number, ascending: boolean): void {
   sortColumn = column;
   sortAscending = ascending;
-  rows.sort((a: Row, b: Row): number => {
-    let order = 0;
-    if (column === 0 || column === 1 || column === 5) {
-      const av = cell(a, column);
-      const bv = cell(b, column);
-      order = av < bv ? -1 : av > bv ? 1 : 0;
-    } else {
-      order = Number(cell(a, column)) - Number(cell(b, column));
+  rows.sort(
+    (a: Row, b: Row): number => {
+      let order = 0;
+      if (column === 0 || column === 1 || column === 5) {
+        const av = cell(a, column);
+        const bv = cell(b, column);
+        order = av < bv ? -1 : av > bv ? 1 : 0;
+      } else {
+        order = Number(cell(a, column)) - Number(cell(b, column));
+      }
+      return ascending ? order : -order;
     }
-    return ascending ? order : -order;
-  });
+  );
   table.sortColumn = column;
   table.ascending = ascending;
   refreshRows();

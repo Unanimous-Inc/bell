@@ -172,10 +172,12 @@ export class Panel extends Widget {
     if (child !== null) child.render(buf);
   }
 
+  // Containers route the pointer and nothing else: a key belongs to the widget
+  // that holds the focus, and a container that forwarded it to its children
+  // would let a field that does not have the focus type.
   handle(event: Event): boolean {
-    if (event.kind === EventKind.Mouse) {
-      if (!this.rect.contains(event.x, event.y)) return false;
-    }
+    if (event.kind !== EventKind.Mouse) return false;
+    if (!this.rect.contains(event.x, event.y)) return false;
     const child = this.child;
     if (child !== null && child.handle(event)) return true;
     return false;
@@ -246,15 +248,12 @@ export class Stack extends Widget {
     for (const child of this.children) child.render(buf);
   }
 
+  // The pointer goes to the child whose rectangle holds it; a key does not go
+  // to children at all — the focus ring decides which one widget gets it.
   handle(event: Event): boolean {
-    if (event.kind === EventKind.Mouse) {
-      for (const child of this.children) {
-        if (child.contains(event.x, event.y) && child.handle(event)) return true;
-      }
-      return false;
-    }
+    if (event.kind !== EventKind.Mouse) return false;
     for (const child of this.children) {
-      if (child.handle(event)) return true;
+      if (child.contains(event.x, event.y) && child.handle(event)) return true;
     }
     return false;
   }
