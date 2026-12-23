@@ -1,0 +1,278 @@
+// Colour and attributes.
+//
+// A cell carries its colour as one number, so a frame comparison is a number
+// comparison and a whole cell fits in five parallel arrays. The value is one of
+// three: the terminal's own default, an ANSI palette index, or 24-bit red,
+// green and blue. Which of those the writer can actually ask the terminal for
+// is the colour mode, and it degrades the value rather than refusing it.
+
+export const COLOR_DEFAULT: number = -1;
+const ANSI_BASE: number = 16777216; // 0x01000000 + index
+const RGB_BASE: number = 33554432; // 0x02000000 + 0xRRGGBB
+
+export enum ColorMode {
+  True = 0, Ansi256 = 1, Ansi16 = 2, None = 3,
+}
+
+export fn rgb(r: number, g: number, b: number): number {
+  const ri = clamp255(r);
+  const gi = clamp255(g);
+  const bi = clamp255(b);
+  return RGB_BASE + ri * 65536 + gi * 256 + bi;
+}
+
+export fn ansi(index: number): number {
+  const n = Math.floor(index);
+  if (n < 0) return COLOR_DEFAULT;
+  if (n > 255) return ansi(255);
+  return ANSI_BASE + n;
+}
+
+export fn isDefault(color: number): boolean {
+  return color === COLOR_DEFAULT;
+}
+
+export fn isAnsi(color: number): boolean {
+  return color >= ANSI_BASE && color < RGB_BASE;
+}
+
+export fn isRgb(color: number): boolean {
+  return color >= RGB_BASE;
+}
+
+fn clamp255(n: number): number {
+  const v = Math.floor(n);
+  if (v < 0) return 0;
+  if (v > 255) return 255;
+  return v;
+}
+
+export fn rgbParts(color: number): number[] {
+  if (!isRgb(color)) return [-1, -1, -1];
+  const v = color - RGB_BASE;
+  return [Math.floor(v / 65536) % 256, Math.floor(v / 256) % 256, v % 256];
+}
+
+export fn ansiIndex(color: number): number {
+  if (!isAnsi(color)) return -1;
+  return color - ANSI_BASE;
+}
+
+// The 16 base colours as RGB, in the terminal's usual order.
+const BASE16: number[][] = [
+  [0, 0, 0],
+  [128, 0, 0],
+  [0, 128, 0],
+  [128, 128, 0],
+  [0, 0, 128],
+  [128, 0, 128],
+  [0, 128, 128],
+  [192, 192, 192],
+  [128, 128, 128],
+  [255, 0, 0],
+  [0, 255, 0],
+  [255, 255, 0],
+  [0, 0, 255],
+  [255, 0, 255],
+  [0, 255, 255],
+  [255, 255, 255]
+];
+
+fn distance(ar: number, ag: number, ab: number, br: number, bg: number, bb: number): number {
+  const dr = ar - br;
+  const dg = ag - bg;
+  const db = ab - bb;
+  return dr * dr + dg * dg + db * db;
+}
+
+// A 24-bit colour as the nearest of the 16 base colours.
+export fn toBase16(color: number): number {
+  if (isAnsi(color)) {
+    const n = ansiIndex(color);
+    if (n < 16) return n;
+    const p = palette256(n);
+    return nearest16(p[0], p[1], p[2]);
+  }
+  if (!isRgb(color)) return -1;
+  const p = rgbParts(color);
+  return nearest16(p[0], p[1], p[2]);
+}
+
+fn nearest16(r: number, g: number, b: number): number {
+  let best = 7;
+  let bestDistance = 1 << 30;
+  for (let i = 0; i < 16; i++) {
+    const d = distance(r, g, b, BASE16[i][0], BASE16[i][1], BASE16[i][2]);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+// A 24-bit colour as the nearest xterm-256 index: the 6x6x6 cube, or a step on
+// a grey ramp when the colour is nearly neutral.
+export fn toAnsi256(color: number): number {
+  if (isAnsi(color)) return ansiIndex(color);
+  if (!isRgb(color)) return -1;
+  const p = rgbParts(color);
+  const r = p[0];
+  const g = p[1];
+  const b = p[2];
+  if (Math.abs(r - g) < 8 && Math.abs(g - b) < 8) {
+    if (r < 8) return 16;
+    if (r > 238) return 231;
+    return 232 + Math.floor((r - 8) / 10);
+  }
+  const ri = Math.floor((r * 6) / 256);
+  const gi = Math.floor((g * 6) / 256);
+  const bi = Math.floor((b * 6) / 256);
+  return 16 + 36 * ri + 6 * gi + bi;
+}
+
+export fn palette256(index: number): number[] {
+  if (index < 16) return BASE16[index];
+  if (index < 232) {
+    const n = index - 16;
+    return [Math.floor(n / 36) % 6, Math.floor(n / 6) % 6, n % 6].map((v: number): number => (v === 0 ? 0 : 55 + v * 40));
+  }
+  const level = 8 + (index - 232) * 10;
+  return [level, level, level];
+}
+
+// Attributes travel with the colour as one bitfield.
+export const ATTR_BOLD: number = 1;
+export const ATTR_DIM: number = 2;
+export const ATTR_ITALIC: number = 4;
+export const ATTR_UNDERLINE: number = 8;
+export const ATTR_REVERSE: number = 16;
+export const ATTR_STRIKE: number = 32;
+
+// "bdiur" is how a program names attributes: bold, dim, italic, underline,
+// reverse, plus "s" for strike-through. An unknown letter is ignored.
+export fn attrsOf(names: string): number {
+  let bits = 0;
+  for (const ch of names) {
+    if (ch === "b") bits |= ATTR_BOLD;
+    else if (ch === "d") bits |= ATTR_DIM;
+    else if (ch === "i") bits |= ATTR_ITALIC;
+    else if (ch === "u") bits |= ATTR_UNDERLINE;
+    else if (ch === "r") bits |= ATTR_REVERSE;
+    else if (ch === "s") bits |= ATTR_STRIKE;
+  }
+  return bits;
+}
+
+fn colourSgr(color: number, mode: ColorMode, foreground: boolean): string {
+  if (isDefault(color)) return "";
+  const layer = foreground ? "38" : "48";
+  if (mode === ColorMode.True) {
+    if (isRgb(color)) {
+      const p = rgbParts(color);
+      return ";" + layer + ";2;" + String(p[0]) + ";" + String(p[1]) + ";" + String(p[2]);
+    }
+    return ";" + layer + ";5;" + String(ansiIndex(color));
+  }
+  if (mode === ColorMode.Ansi256) {
+    return ";" + layer + ";5;" + String(toAnsi256(color));
+  }
+  const base = toBase16(color);
+  if (base < 0) return "";
+  if (base < 8) return ";" + String((foreground ? 30 : 40) + base);
+  return ";" + String((foreground ? 90 : 100) + base - 8);
+}
+
+// One SGR that sets a cell's whole look, stated from a reset: a terminal asked
+// for dim while its bold is on keeps the bold, so there is no "only what I
+// list" SGR to fall back on.
+export fn sgr(foreground: number, background: number, attrs: number, mode: ColorMode): string {
+  if (mode === ColorMode.None) {
+    let plain = "\x1b[0";
+    if ((attrs & ATTR_BOLD) !== 0) plain += ";1";
+    if ((attrs & ATTR_UNDERLINE) !== 0) plain += ";4";
+    if ((attrs & ATTR_REVERSE) !== 0) plain += ";7";
+    return plain + "m";
+  }
+  let out = "\x1b[0";
+  if ((attrs & ATTR_BOLD) !== 0) out += ";1";
+  if ((attrs & ATTR_DIM) !== 0) out += ";2";
+  if ((attrs & ATTR_ITALIC) !== 0) out += ";3";
+  if ((attrs & ATTR_UNDERLINE) !== 0) out += ";4";
+  if ((attrs & ATTR_REVERSE) !== 0) out += ";7";
+  if ((attrs & ATTR_STRIKE) !== 0) out += ";9";
+  out += colourSgr(foreground, mode, true);
+  out += colourSgr(background, mode, false);
+  return out + "m";
+}
+
+export const RESET: string = "\x1b[0m";
+
+// The mode a terminal can be asked for, from the environment it announced.
+export fn detectMode(): ColorMode {
+  const noColour = os.getenv("NO_COLOR");
+  if (noColour !== undefined && noColour !== "") return ColorMode.None;
+  const term = os.getenv("TERM");
+  if (term !== undefined && (term === "dumb" || term === "unknown")) return ColorMode.None;
+  const colorterm = os.getenv("COLORTERM");
+  if (colorterm !== undefined && (colorterm === "truecolor" || colorterm === "24bit")) return ColorMode.True;
+  if (term !== undefined) {
+    if (term.includes("truecolor") || term.includes("direct")) return ColorMode.True;
+    if (term.includes("256")) return ColorMode.Ansi256;
+  }
+  return ColorMode.Ansi16;
+}
+
+// A cell's whole look in one value. The buffer takes one of these where a
+// caller would otherwise be passing four arguments around, and a widget that
+// paints a focused row changes one field instead of rebuilding the style.
+export class Style {
+  fg: number = COLOR_DEFAULT;
+  bg: number = COLOR_DEFAULT;
+  attrs: number = 0;
+  link: string = "";
+
+  constructor(
+    fg: number = COLOR_DEFAULT,
+    bg: number = COLOR_DEFAULT,
+    attrs: number = 0,
+    link: string = ""
+  ) {
+    this.fg = fg;
+    this.bg = bg;
+    this.attrs = attrs;
+    this.link = link;
+  }
+
+  static make(fg: number, bg: number, attrs: number = 0): Style {
+    return new Style(fg, bg, attrs, "");
+  }
+
+  static plain(): Style {
+    return new Style();
+  }
+
+  copy(): Style {
+    return new Style(this.fg, this.bg, this.attrs, this.link);
+  }
+
+  withAttrs(attrs: number): Style {
+    return new Style(this.fg, this.bg, attrs, this.link);
+  }
+
+  withLink(link: string): Style {
+    return new Style(this.fg, this.bg, this.attrs, link);
+  }
+
+  withFg(fg: number): Style {
+    return new Style(fg, this.bg, this.attrs, this.link);
+  }
+
+  withBg(bg: number): Style {
+    return new Style(this.fg, bg, this.attrs, this.link);
+  }
+
+  equals(other: Style): boolean {
+    return this.fg === other.fg && this.bg === other.bg && this.attrs === other.attrs && this.link === other.link;
+  }
+}

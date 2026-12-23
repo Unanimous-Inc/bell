@@ -1,0 +1,175 @@
+// The writer: a frame into bytes.
+//
+// `Screen.flush` compares the buffer against the frame the terminal already has
+// and writes only the cells that changed, one cursor move per run of changed
+// cells rather than one per cell. A frame where nothing moved produces no bytes
+// at all, which is what keeps an idle application from repainting its screen
+// sixty times a second.
+//
+// Everything the writer emits is a line-oriented escape: cursor addressing,
+// SGR, and the OSC 8 hyperlink pair. It never assumes a library did it, because
+// the escape sequences are the library.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { ColorMode, sgr, RESET, ATTR_REVERSE, COLOR_DEFAULT } from "./color.tdm";
+
+export class Screen {
+  buf: Buffer;
+  prev: Buffer;
+  mode: ColorMode;
+  cursorX: number = -1;
+  cursorY: number = -1;
+  lastBytes: number = 0;
+  lastCells: number = 0;
+  frameCount: number = 0;
+  private sentCursorX: number = -1;
+  private sentCursorY: number = -1;
+  private sentCursorVisible: boolean = false;
+
+  constructor(cols: number, rows: number, mode: ColorMode = ColorMode.Ansi256) {
+    this.buf = new Buffer(cols, rows);
+    this.prev = new Buffer(cols, rows);
+    this.mode = mode;
+    // Nothing has been sent for any cell yet, so the first frame is a full one.
+    this.prev.ch = [];
+    for (let i = 0; i < cols * rows; i++) this.prev.ch.push("\u0000");
+  }
+
+  get cols(): number {
+    return this.buf.cols;
+  }
+
+  get rows(): number {
+    return this.buf.rows;
+  }
+
+  resize(cols: number, rows: number): void {
+    this.buf.resize(cols, rows);
+    this.prev.resize(cols, rows);
+    // A resized terminal has forgotten what was on the screen, so every cell is
+    // sent again: one clear frame instead of a screen that is half of each size.
+    for (let i = 0; i < this.prev.ch.length; i++) this.prev.ch[i] = "\u0000";
+    this.invalidate();
+  }
+
+  // Ask for a full repaint on the next frame.
+  invalidate(): void {
+    for (let i = 0; i < this.prev.ch.length; i++) this.prev.ch[i] = "\u0000";
+  }
+
+  clear(): void {
+    this.buf.clear();
+  }
+
+  cursor(x: number, y: number): void {
+    this.cursorX = x;
+    this.cursorY = y;
+  }
+
+  hideCursor(): void {
+    this.cursorX = -1;
+    this.cursorY = -1;
+  }
+
+  private cellChanged(i: number): boolean {
+    const prevCh = this.prev.ch[i];
+    if (prevCh === "\u0000") return true;
+    if (prevCh !== this.buf.ch[i]) return true;
+    if (this.prev.fg[i] !== this.buf.fg[i]) return true;
+    if (this.prev.bg[i] !== this.buf.bg[i]) return true;
+    if (this.prev.at[i] !== this.buf.at[i]) return true;
+    if (this.prev.lk[i] !== this.buf.lk[i]) return true;
+    return false;
+  }
+
+  // The frame as the bytes a terminal needs, without writing them. Nothing
+  // changed is the empty string, not a cursor move.
+  render(): string {
+    const buf = this.buf;
+    const cols = buf.cols;
+    const rows = buf.rows;
+    let out = "";
+    let curFg = -2;
+    let curBg = -2;
+    let curAttrs = -1;
+    let curLink = "";
+    let linkOpen = false;
+    let wrote = 0;
+    let cells = 0;
+
+    for (let y = 0; y < rows; y++) {
+      let x = 0;
+      while (x < cols) {
+        const i = y * cols + x;
+        if (!this.cellChanged(i)) {
+          x++;
+          continue;
+        }
+        out += "\x1b[" + String(y + 1) + ";" + String(x + 1) + "H";
+        while (x < cols) {
+          const j = y * cols + x;
+          if (!this.cellChanged(j)) break;
+          const ch = buf.ch[j];
+          const link = buf.lk[j];
+          if (ch !== "") {
+            if (buf.fg[j] !== curFg || buf.bg[j] !== curBg || buf.at[j] !== curAttrs) {
+              out += sgr(buf.fg[j], buf.bg[j], buf.at[j], this.mode);
+              curFg = buf.fg[j];
+              curBg = buf.bg[j];
+              curAttrs = buf.at[j];
+            }
+            if (link !== curLink) {
+              out += "\x1b]8;;" + link + "\x1b\\";
+              curLink = link;
+              linkOpen = link !== "";
+            }
+            out += ch;
+            cells++;
+          }
+          this.prev.ch[j] = ch;
+          this.prev.fg[j] = buf.fg[j];
+          this.prev.bg[j] = buf.bg[j];
+          this.prev.at[j] = buf.at[j];
+          this.prev.lk[j] = buf.lk[j];
+          x++;
+        }
+      }
+    }
+
+    if (linkOpen) out += "\x1b]8;;\x1b\\";
+
+    // The cursor is the caller's, and it is state the terminal keeps: a frame
+    // that changed no cell may still have to move it, and a frame that moved
+    // nothing at all writes nothing.
+    const wantedVisible = this.cursorX >= 0 && this.cursorY >= 0;
+    if (wantedVisible) {
+      const moved = this.cursorX !== this.sentCursorX || this.cursorY !== this.sentCursorY;
+      if (out !== "" || moved || !this.sentCursorVisible) {
+        if (curFg !== COLOR_DEFAULT || curBg !== COLOR_DEFAULT || curAttrs !== 0) out += RESET;
+        out += "\x1b[" + String(this.cursorY + 1) + ";" + String(this.cursorX + 1) + "H\x1b[?25h";
+        this.sentCursorVisible = true;
+      }
+      this.sentCursorX = this.cursorX;
+      this.sentCursorY = this.cursorY;
+    } else if (out !== "" || this.sentCursorVisible) {
+      out += "\x1b[?25l";
+      this.sentCursorVisible = false;
+    }
+
+    this.lastBytes = wrote;
+    this.lastCells = cells;
+    this.frameCount++;
+    return out;
+  }
+
+  // A frame straight from a buffer that is not this screen's, for a widget (or
+  // a test) that builds its own grid.
+  present(): string {
+    return this.render();
+  }
+
+  // The frame as plain text, for tests and headless runs.
+  text(): string {
+    return this.buf.text();
+  }
+}

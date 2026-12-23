@@ -1,0 +1,112 @@
+# The bell API
+
+Everything a program can call, by module. The surface grows one unit at a time,
+and this document is the record: if a call is not here, it is not public.
+
+```tandem
+import { … } from "../bell/src/main.tdm";
+```
+
+## `App` — the loop (`src/app.tdm`)
+
+| Member | Type | What it does |
+|---|---|---|
+| `new App(options?)` | `App` | The terminal, a `Screen`, and the loop. `options` is `{ fps, mouse, paste, focus, kitty, truecolour, colour, terminal }`. |
+| `app.run()` | `void` | Starts the terminal, runs until `quit()`, and restores the terminal on the way out — including on a thrown error. |
+| `app.quit()` | `void` | Leaves the loop after the current frame. |
+| `app.requestFrame()` | `void` | Says something changed. The loop draws at its next frame boundary. |
+| `app.onFrame` | `((app: App) => void) \| null` | Draws one frame into `app.screen.buf`. The buffer is cleared before it is called. |
+| `app.onKey` | `((app: App, event: KeyEvent) => boolean) \| null` | Answers `true` when it consumed the event. Tested before the default bindings (`ctrl-c` leaves). |
+| `app.onResize` | `((app: App, cols: number, rows: number) => void) \| null` | Called when the terminal changed size, before the next frame. |
+| `app.setTimeout(fn, ms)` | `number` | Runs `fn` once, after `ms`; answers a timer id. |
+| `app.setInterval(fn, ms)` | `number` | Runs `fn` every `ms`; answers a timer id. |
+| `app.clearTimer(id)` | `void` | Cancels a timer. |
+| `app.fps` | `number` | Frame budget, 60 by default. A frame is never drawn more often than this. |
+| `app.screen` | `Screen` | The frame being drawn. |
+| `app.term` | `Terminal` | The terminal, and its capability record. |
+| `app.cols`, `app.rows` | `number` | The frame's size in cells. |
+| `app.stats()` | object | `{ frames, meanMs, maxMs, lastBytes, cells }` for the frames so far. |
+| `app.quitOnCtrlC` | `boolean` | `true` by default: `ctrl-c` leaves the loop. |
+
+`nowMs()` answers a monotonic millisecond clock (`os.hrtime`), which is what the
+loop measures frames with.
+
+## `Terminal` — modes and capability (`src/term.tdm`)
+
+| Member | Type | What it does |
+|---|---|---|
+| `new Terminal(options?)` | `Terminal` | `{ mouse, paste, focus, kitty, truecolour, colour }`. Each defaults on. |
+| `term.start()` | `boolean` | Raw mode, alternate screen, and the modes the terminal answered for. `false` when there is no tty. |
+| `term.stop()` | `void` | Every mode off, cursor shown, terminal restored. Idempotent. |
+| `term.write(bytes)` | `void` | Writes all of `bytes` to the terminal, or none of it. |
+| `term.refreshSize()` | `boolean` | Re-reads the terminal's size; `true` when it changed. |
+| `term.cols`, `term.rows` | `number` | The size as last read. |
+| `term.mode` | `ColorMode` | What the terminal can be asked for. |
+| `term.attached` | `boolean` | Whether there is a terminal behind the program. |
+| `term.enableMouse(on)`, `term.enablePaste(on)`, `term.enableFocus(on)` | | Each mode on its own, for a program that wants one and not another. |
+| `term.enableKitty()` | `boolean` | Asks the terminal for the Kitty keyboard protocol and enables it only if it answered. |
+
+An exit handler and handlers for `SIGTERM`, `SIGHUP` and `SIGQUIT` restore the
+terminal. A runtime panic is the one path Tandem code cannot hook, and the
+runtime's own restore covers the alternate screen, the cursor, raw mode and the
+pointer there.
+
+## `Screen` — a frame into bytes (`src/render.tdm`)
+
+| Member | Type | What it does |
+|---|---|---|
+| `new Screen(cols, rows, mode?)` | `Screen` | Two grids: the frame being drawn, and the one the terminal has. |
+| `screen.buf` | `Buffer` | The frame being drawn. |
+| `screen.render()` | `string` | The bytes that turn the last frame into this one; `""` when nothing changed. |
+| `screen.cursor(x, y)` | `void` | Puts the cursor there on the next frame. |
+| `screen.hideCursor()` | `void` | Hides it. |
+| `screen.resize(cols, rows)` | `void` | Resizes both grids and repaints everything. |
+| `screen.invalidate()` | `void` | Forces a full repaint. |
+| `screen.clear()` | `void` | Blanks the frame. |
+| `screen.text()` | `string` | The frame as plain text, for a case or a headless run. |
+| `screen.lastBytes`, `screen.lastCells` | `number` | What the last frame cost. |
+
+## `Buffer` and `Rect` — the grid (`src/buffer.tdm`)
+
+| Member | Type | What it does |
+|---|---|---|
+| `new Buffer(cols, rows)` | `Buffer` | A grid of blank cells. |
+| `buf.set(x, y, text, fg?, bg?, attrs?)` | `number` | Writes `text` from `(x, y)`; answers the column after it. Wide glyphs, combining marks and clipping included. |
+| `buf.setStyled(x, y, text, style)` | `number` | The same, with a `Style` (which can carry a hyperlink). |
+| `buf.setPadded(x, y, text, cols, style)` | `void` | Writes `text` and gives the whole `cols`-wide span the background. |
+| `buf.fill(rect, fg?, bg?, attrs?)` | `void` | Blanks a rectangle in a colour. |
+| `buf.paint(rect, fg, bg, attrs)` | `void` | Restyles a rectangle without changing its characters. |
+| `buf.clear(fg?, bg?)` | `void` | Every cell blank. |
+| `buf.get(x, y)` | `string` | One cell (`""` is a wide glyph's second column). |
+| `buf.lines()`, `buf.text()` | `string[]`, `string` | The frame as text. |
+| `buf.blit(src, rect)` | `void` | Copies another buffer's rectangle in. |
+| `buf.resize(cols, rows)` | `void` | Resizes, keeping what still fits. |
+| `buf.cols`, `buf.rows` | `number` | Size in cells. |
+| `new Rect(x, y, w, h)` | `Rect` | A rectangle. `right`, `bottom`, `empty`, `contains(x, y)`, `inset(n)`, `insetTo(l, t, r, b)`, `intersect(other)`. |
+| `drawBorder(buf, rect, set, style, title?)` | `void` | A frame around a rectangle, with an optional title in its top edge. |
+| `BORDER_SINGLE`, `BORDER_ROUND`, `BORDER_DOUBLE`, `BORDER_HEAVY`, `BORDER_NONE` | `BorderSet` | The box-drawing sets. |
+
+## Colour and style (`src/color.tdm`)
+
+| Call | What it does |
+|---|---|
+| `rgb(r, g, b)` | A 24-bit colour as a cell value. |
+| `ansi(index)` | A palette colour (0–255) as a cell value. |
+| `COLOR_DEFAULT` | The terminal's own default. |
+| `new Style(fg?, bg?, attrs?, link?)` | A cell's whole look. `Style.make(fg, bg, attrs?)`, `Style.plain()`, `withFg`, `withBg`, `withAttrs`, `withLink`, `copy`, `equals`. |
+| `attrsOf("bdiurs")` | Bold, dim, italic, underline, reverse, strike-through. |
+| `ATTR_BOLD`, `ATTR_DIM`, `ATTR_ITALIC`, `ATTR_UNDERLINE`, `ATTR_REVERSE`, `ATTR_STRIKE` | The attribute bits. |
+| `sgr(fg, bg, attrs, mode)` | The escape that states a cell's whole look. |
+| `detectMode()` | The `ColorMode` a terminal can be asked for, from its environment. |
+| `toAnsi256(colour)`, `toBase16(colour)` | The nearest colour on a smaller palette. |
+| `ColorMode` | `True`, `Ansi256`, `Ansi16`, `None`. |
+
+## Display width (`src/width.tdm`)
+
+| Call | What it does |
+|---|---|
+| `charWidth(ch)`, `textWidth(text)` | Columns, from the same rule the terminal uses. |
+| `clip(text, cols)` | The longest prefix that fits, cut at a glyph boundary. |
+| `clipWithEllipsis(text, cols, mark?)` | The same, with `…` when something was hidden. |
+| `padTo(text, cols, align?)` | `"left"`, `"right"` or `"center"`. |
+| `spaces(n)`, `codePoints(text)` | |

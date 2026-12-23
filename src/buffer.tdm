@@ -1,0 +1,379 @@
+// A cell buffer: the grid a frame is drawn into before any of it is written.
+//
+// The cells live in five parallel arrays rather than an array of objects. A
+// frame compares every cell against the previous frame, which on a full screen
+// is tens of thousands of reads, and five flat arrays of numbers and strings are
+// what makes that comparison cheap enough to run sixty times a second.
+//
+// A cell is a code point in `ch`, a continuation marker, or nothing:
+//
+//   "x"   a character that draws itself
+//   ""    the second column of the wide glyph to its left; it never draws
+//   " "   a blank that draws a space (which covers whatever was there)
+//
+// Combining marks ride on the cell they follow: `ch` holds the base code point
+// with every mark appended, so U+0065 U+0301 is the one cell "é".
+
+import { COLOR_DEFAULT, ATTR_BOLD, ATTR_DIM, ATTR_ITALIC, ATTR_UNDERLINE, ATTR_REVERSE, Style } from "./color.tdm";
+
+export class Rect {
+  x: number = 0;
+  y: number = 0;
+  w: number = 0;
+  h: number = 0;
+
+  constructor(x: number = 0, y: number = 0, w: number = 0, h: number = 0) {
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+  }
+
+  get right(): number {
+    return this.x + this.w;
+  }
+
+  get bottom(): number {
+    return this.y + this.h;
+  }
+
+  get empty(): boolean {
+    return this.w <= 0 || this.h <= 0;
+  }
+
+  contains(px: number, py: number): boolean {
+    return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h;
+  }
+
+  // The same rectangle moved in by `n` on every side.
+  inset(n: number): Rect {
+    return new Rect(this.x + n, this.y + n, this.w - n * 2, this.h - n * 2);
+  }
+
+  insetTo(left: number, top: number, right: number, bottom: number): Rect {
+    return new Rect(this.x + left, this.y + top, this.w - left - right, this.h - top - bottom);
+  }
+
+  intersect(other: Rect): Rect {
+    const x = Math.max(this.x, other.x);
+    const y = Math.max(this.y, other.y);
+    const r = Math.min(this.right, other.right);
+    const b = Math.min(this.bottom, other.bottom);
+    return new Rect(x, y, Math.max(0, r - x), Math.max(0, b - y));
+  }
+}
+
+export class Buffer {
+  cols: number = 0;
+  rows: number = 0;
+  ch: string[] = [];
+  fg: number[] = [];
+  bg: number[] = [];
+  at: number[] = [];
+  lk: string[] = [];
+
+  constructor(cols: number = 0, rows: number = 0) {
+    this.resize(cols, rows);
+  }
+
+  get width(): number {
+    return this.cols;
+  }
+
+  get height(): number {
+    return this.rows;
+  }
+
+  resize(cols: number, rows: number): void {
+    const c = Math.max(0, Math.floor(cols));
+    const r = Math.max(0, Math.floor(rows));
+    const n = c * r;
+    const ch: string[] = [];
+    const fg: number[] = [];
+    const bg: number[] = [];
+    const at: number[] = [];
+    const lk: string[] = [];
+    for (let i = 0; i < n; i++) {
+      ch.push(" ");
+      fg.push(COLOR_DEFAULT);
+      bg.push(COLOR_DEFAULT);
+      at.push(0);
+      lk.push("");
+    }
+    // Keep what still fits, so a resize does not turn the previous frame into a
+    // full repaint of identical text: a terminal that scrolls or wraps on a
+    // full repaint is a terminal that flickers.
+    const keepCols = Math.min(c, this.cols);
+    const keepRows = Math.min(r, this.rows);
+    for (let y = 0; y < keepRows; y++) {
+      for (let x = 0; x < keepCols; x++) {
+        const from = y * this.cols + x;
+        const to = y * c + x;
+        ch[to] = this.ch[from];
+        fg[to] = this.fg[from];
+        bg[to] = this.bg[from];
+        at[to] = this.at[from];
+        lk[to] = this.lk[from];
+      }
+    }
+    this.cols = c;
+    this.rows = r;
+    this.ch = ch;
+    this.fg = fg;
+    this.bg = bg;
+    this.at = at;
+    this.lk = lk;
+  }
+
+  clear(fg: number = COLOR_DEFAULT, bg: number = COLOR_DEFAULT): void {
+    const n = this.cols * this.rows;
+    for (let i = 0; i < n; i++) {
+      this.ch[i] = " ";
+      this.fg[i] = fg;
+      this.bg[i] = bg;
+      this.at[i] = 0;
+      this.lk[i] = "";
+    }
+  }
+
+  fill(rect: Rect, fg: number = COLOR_DEFAULT, bg: number = COLOR_DEFAULT, attrs: number = 0): void {
+    const area = rect.intersect(new Rect(0, 0, this.cols, this.rows));
+    for (let y = area.y; y < area.bottom; y++) {
+      for (let x = area.x; x < area.right; x++) {
+        const i = y * this.cols + x;
+        this.ch[i] = " ";
+        this.fg[i] = fg;
+        this.bg[i] = bg;
+        this.at[i] = attrs;
+        this.lk[i] = "";
+      }
+    }
+  }
+
+  // The style of a cell, without touching the character: what a widget uses to
+  // paint a background behind text it did not write.
+  paint(rect: Rect, fg: number, bg: number, attrs: number): void {
+    const area = rect.intersect(new Rect(0, 0, this.cols, this.rows));
+    for (let y = area.y; y < area.bottom; y++) {
+      for (let x = area.x; x < area.right; x++) {
+        const i = y * this.cols + x;
+        this.fg[i] = fg;
+        this.bg[i] = bg;
+        this.at[i] = attrs;
+      }
+    }
+  }
+
+  // Writing a cell that is half of a wide glyph leaves the other half behind,
+  // so it is cleared first: a narrow character in a wide glyph's column must not
+  // leave a hole in the row after it.
+  private unlink(x: number, y: number): void {
+    const i = y * this.cols + x;
+    if (this.ch[i] === "" && x > 0) {
+      const left = i - 1;
+      this.ch[left] = " ";
+    } else if (x + 1 < this.cols && this.ch[i + 1] === "" && this.ch[i] !== "") {
+      this.ch[i + 1] = " ";
+    }
+  }
+
+  set(
+    x: number,
+    y: number,
+    text: string,
+    fg: number = COLOR_DEFAULT,
+    bg: number = COLOR_DEFAULT,
+    attrs: number = 0
+  ): number {
+    if (y < 0 || y >= this.rows) return x;
+    let cx = Math.floor(x);
+    for (const ch of text) {
+      if (cx >= this.cols) break;
+      if (cx < 0) {
+        cx++;
+        continue;
+      }
+      const width = unicode.width(ch);
+      if (width === 0) {
+        if (cx > 0) {
+          const prev = y * this.cols + cx - 1;
+          this.ch[prev] = this.ch[prev] + ch;
+        }
+        continue;
+      }
+      if (width === 2 && cx + 1 >= this.cols) break;
+      const i = y * this.cols + cx;
+      this.unlink(cx, y);
+      this.ch[i] = ch;
+      this.fg[i] = fg;
+      this.bg[i] = bg;
+      this.at[i] = attrs;
+      this.lk[i] = "";
+      if (width === 2) {
+        this.ch[i + 1] = "";
+        this.fg[i + 1] = fg;
+        this.bg[i + 1] = bg;
+        this.at[i + 1] = attrs;
+        this.lk[i + 1] = "";
+        if (cx + 2 < this.cols && this.ch[i + 2] === "") this.ch[i + 2] = " ";
+      }
+      cx += width;
+    }
+    return cx;
+  }
+
+  // A cell written with a style value, hyperlink included.
+  setStyled(x: number, y: number, text: string, style: Style): number {
+    if (style.link !== "") {
+      const end = this.setStyledLink(x, y, text, style);
+      return end;
+    }
+    return this.set(x, y, text, style.fg, style.bg, style.attrs);
+  }
+
+  private setStyledLink(x: number, y: number, text: string, style: Style): number {
+    const start = Math.floor(x);
+    const end = this.set(x, y, text, style.fg, style.bg, style.attrs);
+    if (y < 0 || y >= this.rows) return end;
+    for (let cx = Math.max(0, start); cx < Math.min(end, this.cols); cx++) {
+      const i = y * this.cols + cx;
+      if (this.ch[i] !== "") this.lk[i] = style.link;
+    }
+    return end;
+  }
+
+  // Text written with a background across its whole width, including the space
+  // it was given and did not fill.
+  setPadded(x: number, y: number, text: string, cols: number, style: Style): void {
+    const room = Math.max(0, Math.min(cols, this.cols - x));
+    if (room <= 0 || y < 0 || y >= this.rows) return;
+    const shown = unicode.width(text) > room ? unicode.truncate(text, room) : text;
+    const end = this.set(x, y, shown, style.fg, style.bg, style.attrs);
+    for (let cx = end; cx < x + room; cx++) {
+      const i = y * this.cols + cx;
+      this.ch[i] = " ";
+      this.fg[i] = style.fg;
+      this.bg[i] = style.bg;
+      this.at[i] = style.attrs;
+      this.lk[i] = "";
+    }
+  }
+
+  get(x: number, y: number): string {
+    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return "";
+    return this.ch[y * this.cols + x];
+  }
+
+  // The frame as plain text, one string per row. For tests and for a program
+  // that writes its frame somewhere other than a terminal.
+  lines(): string[] {
+    const out: string[] = [];
+    for (let y = 0; y < this.rows; y++) {
+      let line = "";
+      for (let x = 0; x < this.cols; x++) {
+        const ch = this.ch[y * this.cols + x];
+        line += ch === "" ? "" : ch;
+      }
+      out.push(line);
+    }
+    return out;
+  }
+
+  text(): string {
+    return this.lines().join("\n");
+  }
+
+  // Copy another buffer's rectangle into this one, for a widget that renders
+  // into its own grid first (a modal, a cached list) and is then composed.
+  blit(src: Buffer, rect: Rect): void {
+    const area = rect.intersect(new Rect(0, 0, this.cols, this.rows));
+    for (let y = area.y; y < area.bottom; y++) {
+      for (let x = area.x; x < area.right; x++) {
+        const from = (y - rect.y) * src.cols + (x - rect.x);
+        if (from < 0 || from >= src.ch.length) continue;
+        const to = y * this.cols + x;
+        this.ch[to] = src.ch[from];
+        this.fg[to] = src.fg[from];
+        this.bg[to] = src.bg[from];
+        this.at[to] = src.at[from];
+        this.lk[to] = src.lk[from];
+      }
+    }
+  }
+}
+
+// The box-drawing characters a border can be drawn with.
+export class BorderSet {
+  tl: string = "┌";
+  tr: string = "┐";
+  bl: string = "└";
+  br: string = "┘";
+  h: string = "─";
+  v: string = "│";
+
+  constructor(
+    tl: string = "┌",
+    tr: string = "┐",
+    bl: string = "└",
+    br: string = "┘",
+    h: string = "─",
+    v: string = "│"
+  ) {
+    this.tl = tl;
+    this.tr = tr;
+    this.bl = bl;
+    this.br = br;
+    this.h = h;
+    this.v = v;
+  }
+}
+
+export const BORDER_SINGLE: BorderSet = new BorderSet();
+export const BORDER_ROUND: BorderSet = new BorderSet("╭", "╮", "╰", "╯", "─", "│");
+export const BORDER_DOUBLE: BorderSet = new BorderSet("╔", "╗", "╚", "╝", "═", "║");
+export const BORDER_HEAVY: BorderSet = new BorderSet("┏", "┓", "┗", "┛", "━", "┃");
+export const BORDER_NONE: BorderSet = new BorderSet(" ", " ", " ", " ", " ", " ");
+
+// A frame, drawn cell by cell: the border characters, and nothing inside.
+export fn drawBorder(buf: Buffer, rect: Rect, set: BorderSet, style: Style, title: string = ""): void {
+  const fg = style.fg;
+  const bg = style.bg;
+  const attrs = style.attrs;
+  const area = rect.intersect(new Rect(0, 0, buf.cols, buf.rows));
+  if (area.w <= 0 || area.h <= 0) return;
+  const x0 = area.x;
+  const y0 = area.y;
+  const x1 = area.right - 1;
+  const y1 = area.bottom - 1;
+  if (area.w === 1) {
+    for (let y = y0; y <= y1; y++) buf.set(x0, y, set.v, fg, bg, attrs);
+    return;
+  }
+  if (area.h === 1) {
+    for (let x = x0; x <= x1; x++) buf.set(x, y0, set.h, fg, bg, attrs);
+    return;
+  }
+  buf.set(x0, y0, set.tl, fg, bg, attrs);
+  buf.set(x1, y0, set.tr, fg, bg, attrs);
+  buf.set(x0, y1, set.bl, fg, bg, attrs);
+  buf.set(x1, y1, set.br, fg, bg, attrs);
+  for (let x = x0 + 1; x < x1; x++) {
+    buf.set(x, y0, set.h, fg, bg, attrs);
+    buf.set(x, y1, set.h, fg, bg, attrs);
+  }
+  for (let y = y0 + 1; y < y1; y++) {
+    buf.set(x0, y, set.v, fg, bg, attrs);
+    buf.set(x1, y, set.v, fg, bg, attrs);
+  }
+  if (title !== "" && area.w > 4) {
+    const room = area.w - 4;
+    const shown = unicode.width(title) > room ? unicode.truncate(title, room) : title;
+    buf.set(x0 + 2, y0, " " + shown + " ", fg, bg, attrs);
+  }
+}
+
+const ATTRS_KNOWN: number = ATTR_BOLD | ATTR_DIM | ATTR_ITALIC | ATTR_UNDERLINE | ATTR_REVERSE;
+
+export fn knownAttrs(attrs: number): number {
+  return attrs & ATTRS_KNOWN;
+}

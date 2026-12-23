@@ -1,0 +1,221 @@
+// The terminal: raw mode, the alternate screen, and the modes a full-screen
+// program turns on.
+//
+// The runtime hands a program raw mode and the alternate screen through `tui`,
+// and restores them on an exit it can see. Everything past that is here, in
+// tandem: the pointer, bracketed paste, focus reporting, the Kitty keyboard
+// protocol, and the bytes that turn each of them off again. Each mode is
+// installed only when the terminal answers for it, and every one has an exit
+// path back: a clean stop, an exit handler, and a signal handler.
+//
+// On a terminal that is not one (a pipe, a test, CI), `start()` answers false
+// and every write is a no-op; the application still renders frames into its
+// buffer and can be asked for them.
+
+import { ColorMode, detectMode } from "./color.tdm";
+
+export const ENTER_ALT: string = "\x1b[?1049h";
+export const LEAVE_ALT: string = "\x1b[?1049l";
+export const HIDE_CURSOR: string = "\x1b[?25l";
+export const SHOW_CURSOR: string = "\x1b[?25h";
+
+const MOUSE_ON: string = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
+const MOUSE_OFF: string = "\x1b[?1000l\x1b[?1002l\x1b[?1006l";
+const PASTE_ON: string = "\x1b[?2004h";
+const PASTE_OFF: string = "\x1b[?2004l";
+const FOCUS_ON: string = "\x1b[?1004h";
+const FOCUS_OFF: string = "\x1b[?1004l";
+const KITTY_ON: string = "\x1b[>1u";
+const KITTY_OFF: string = "\x1b[<u";
+
+export interface TerminalOptions {
+  mouse?: boolean;
+  paste?: boolean;
+  focus?: boolean;
+  kitty?: boolean;
+  truecolour?: boolean;
+  colour?: boolean;
+}
+
+// One terminal per program, and the modes are process-wide, so the object that
+// owns them is a singleton: a second `Terminal` reattaches rather than nesting,
+// which is the same rule the runtime's frame follows.
+let installed: Terminal | null = null;
+
+export class Terminal {
+  attached: boolean = false;
+  started: boolean = false;
+  cols: number = 80;
+  rows: number = 24;
+  mode: ColorMode = ColorMode.Ansi16;
+  mouseOn: boolean = false;
+  pasteOn: boolean = false;
+  focusOn: boolean = false;
+  kittyOn: boolean = false;
+  wanted: TerminalOptions = {};
+  private hooked: boolean = false;
+  private stopping: boolean = false;
+
+  constructor(options: TerminalOptions = {}) {
+    this.wanted = options;
+    this.mode = detectMode();
+    if (options.truecolour === true) this.mode = ColorMode.True;
+    if (options.colour === false) this.mode = ColorMode.None;
+  }
+
+  get isInteractive(): boolean {
+    return this.attached;
+  }
+
+  // Raw mode, the alternate screen, and every mode the terminal agreed to.
+  start(): boolean {
+    if (installed !== null && installed !== this && installed.started) {
+      this.attached = installed.attached;
+      this.started = true;
+      this.cols = installed.cols;
+      this.rows = installed.rows;
+      return this.attached;
+    }
+    installed = this;
+    this.stopping = false;
+    this.attached = tui.start();
+    this.started = true;
+    this.refreshSize();
+    if (!this.attached) return false;
+
+    if (this.wanted.mouse !== false) this.enableMouse(true);
+    if (this.wanted.paste !== false) this.enablePaste(true);
+    if (this.wanted.focus !== false) this.enableFocus(true);
+    if (this.wanted.kitty !== false) this.enableKitty();
+
+    this.write(HIDE_CURSOR);
+    this.installHooks();
+    return true;
+  }
+
+  // Everything off, in the reverse order it went on, then the terminal itself
+  // back. Safe to call twice: the second call writes nothing.
+  stop(): void {
+    if (this.stopping) return;
+    this.stopping = true;
+    if (this.attached) {
+      let out = "";
+      if (this.kittyOn) out += KITTY_OFF;
+      if (this.focusOn) out += FOCUS_OFF;
+      if (this.pasteOn) out += PASTE_OFF;
+      if (this.mouseOn) out += MOUSE_OFF;
+      out += RESET_ALL;
+      out += SHOW_CURSOR;
+      this.write(out);
+    }
+    this.kittyOn = false;
+    this.focusOn = false;
+    this.pasteOn = false;
+    this.mouseOn = false;
+    this.attached = false;
+    this.started = false;
+    tui.stop();
+    if (installed === this) installed = null;
+  }
+
+  // The bytes a program writes to the terminal, all of them or none: a partial
+  // write on a pipe would cut an escape sequence in half.
+  write(data: string): void {
+    if (!this.attached || data === "") return;
+    let at = 0;
+    while (at < data.length) {
+      const wrote = fs.write(1, data.slice(at));
+      if (wrote <= 0) break;
+      at += wrote;
+    }
+  }
+
+  // The terminal's own size, asked for each time: the ioctl is cheap and a
+  // cached answer is a frame drawn for a window that no longer exists.
+  refreshSize(): boolean {
+    const size: number[] = terminal.size;
+    const cols = size[0];
+    const rows = size[1];
+    if (cols === this.cols && rows === this.rows) return false;
+    this.cols = cols;
+    this.rows = rows;
+    return true;
+  }
+
+  enableMouse(on: boolean): boolean {
+    this.mouseOn = on;
+    if (!this.attached) return false;
+    tui.mouse(on);
+    this.write(on ? MOUSE_ON : MOUSE_OFF);
+    return true;
+  }
+
+  enablePaste(on: boolean): void {
+    this.pasteOn = on;
+    this.write(on ? PASTE_ON : PASTE_OFF);
+  }
+
+  enableFocus(on: boolean): void {
+    this.focusOn = on;
+    this.write(on ? FOCUS_ON : FOCUS_OFF);
+  }
+
+  // Ask the terminal whether it speaks the Kitty keyboard protocol: a terminal
+  // that does answers `CSI ? <flags> u`, and one that does not says nothing at
+  // all. Only a terminal that answered is asked to push the flag, because a
+  // flag left on is a shell that cannot read its own arrow keys.
+  enableKitty(): boolean {
+    if (!this.attached) return false;
+    this.write("\x1b[?u");
+    const deadline = Date.now() + 150;
+    let answered = false;
+    while (Date.now() < deadline && !answered) {
+      const event: any = tui.key(25);
+      if (event === null) continue;
+      const raw: string = String(event.raw);
+      if (raw.startsWith("\x1b[?") && raw.endsWith("u")) answered = true;
+    }
+    if (!answered) return false;
+    this.kittyOn = true;
+    this.write(KITTY_ON);
+    return true;
+  }
+
+  // Every exit path this program can see: an exit handler for `os.exit` and a
+  // normal end, and a signal handler for the signals a supervisor sends. A
+  // runtime panic is the one path a Tandem program cannot hook, and the
+  // runtime's own restore covers the alternate screen, the cursor, the raw mode
+  // and the pointer on it.
+  private installHooks(): void {
+    if (this.hooked) return;
+    this.hooked = true;
+    os.onExit(
+      () => {
+        this.stop();
+      }
+    );
+    os.onSignal(
+      "SIGTERM",
+      () => {
+        this.stop();
+        os.exit(0);
+      }
+    );
+    os.onSignal(
+      "SIGHUP",
+      () => {
+        this.stop();
+        os.exit(0);
+      }
+    );
+    os.onSignal(
+      "SIGQUIT",
+      () => {
+        this.stop();
+        os.exit(0);
+      }
+    );
+  }
+}
+
+const RESET_ALL: string = "\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?2004l\x1b[?1004l";

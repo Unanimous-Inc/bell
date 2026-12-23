@@ -1,0 +1,60 @@
+// Display width: how many columns a piece of text takes.
+//
+// The rule is the terminal's own, and it is the same one the runtime's frame
+// uses: East Asian Wide and Fullwidth characters take two columns, combining
+// marks and other zero-width code points take none, everything else takes one.
+// A cell grid that counted code points instead would put the rest of a row in
+// the wrong columns the first time a CJK glyph or an emoji appeared.
+
+export fn charWidth(ch: string): number {
+  return unicode.width(ch);
+}
+
+export fn textWidth(text: string): number {
+  return unicode.width(text);
+}
+
+// The longest prefix of `text` that fits in `cols` columns, cut at a glyph
+// boundary. Never half a wide glyph and never a lone combining mark.
+export fn clip(text: string, cols: number): string {
+  if (cols <= 0) return "";
+  if (unicode.width(text) <= cols) return text;
+  return unicode.truncate(text, cols);
+}
+
+// The same, with an ellipsis when something was cut. A one-column budget has
+// no room for the ellipsis, so it answers the empty string rather than a
+// column that says nothing about what it hid.
+export fn clipWithEllipsis(text: string, cols: number, mark: string = "…"): string {
+  if (cols <= 0) return "";
+  if (unicode.width(text) <= cols) return text;
+  const room = cols - unicode.width(mark);
+  if (room <= 0) return unicode.truncate(text, cols);
+  return unicode.truncate(text, room) + mark;
+}
+
+// Pad to a column width: the text, then spaces, or clipped when it is longer.
+export fn padTo(text: string, cols: number, align: string = "left"): string {
+  const width = unicode.width(text);
+  if (width >= cols) return clip(text, cols);
+  const gap = cols - width;
+  if (align === "right") return spaces(gap) + text;
+  if (align === "center") {
+    const left = Math.floor(gap / 2);
+    return spaces(left) + text + spaces(gap - left);
+  }
+  return text + spaces(gap);
+}
+
+export fn spaces(n: number): string {
+  if (n <= 0) return "";
+  return " ".repeat(n);
+}
+
+// The code points of a string, as an array, so a caller can walk one without
+// the string's own index semantics.
+export fn codePoints(text: string): string[] {
+  const out: string[] = [];
+  for (const ch of text) out.push(ch);
+  return out;
+}

@@ -1,0 +1,252 @@
+// The application loop.
+//
+// A frame is drawn when something asked for a frame, and not otherwise: an idle
+// program whose pointer has not moved and whose timers have not fired writes
+// nothing at all. The loop waits on the terminal for input, runs whatever timers
+// are due, and paints inside a frame budget so an animation cannot starve the
+// input path and a flood of input cannot starve the animation.
+//
+// Timers, resize and shutdown live here rather than in the widgets, because a
+// widget that owned a timer would need a clock and a scheduler of its own; a
+// widget asks for a frame and the loop decides when that frame happens.
+
+import { Screen } from "./render.tdm";
+import { Terminal, TerminalOptions } from "./term.tdm";
+import { ColorMode } from "./color.tdm";
+
+export interface AppOptions {
+  fps?: number;
+  mouse?: boolean;
+  paste?: boolean;
+  focus?: boolean;
+  kitty?: boolean;
+  truecolour?: boolean;
+  colour?: boolean;
+  terminal?: Terminal;
+}
+
+export class Timer {
+  id: number = 0;
+  at: number = 0;
+  period: number = 0;
+  callback: () => void = () => {};
+
+  constructor(id: number, at: number, period: number, callback: () => void) {
+    this.id = id;
+    this.at = at;
+    this.period = period;
+    this.callback = callback;
+  }
+}
+
+export fn nowMs(): number {
+  const t: number[] = os.hrtime();
+  return t[0] * 1000 + t[1] / 1000000;
+}
+
+export class App {
+  term: Terminal;
+  screen: Screen;
+  fps: number = 60;
+  running: boolean = false;
+  dirty: boolean = true;
+  frames: number = 0;
+  lastFrameMs: number = 0;
+  maxFrameMs: number = 0;
+  totalFrameMs: number = 0;
+  lastBytes: number = 0;
+  // A handler that draws the frame into `screen.buf`. It runs inside `paint`.
+  onFrame: ((app: App) => void) | null = null;
+  // Answers true when it consumed the key. Tested before the default bindings.
+  onKey: ((app: App, event: any) => boolean) | null = null;
+  onResize: ((app: App, cols: number, rows: number) => void) | null = null;
+  // Ctrl-C leaves the loop unless the program replaced the binding.
+  quitOnCtrlC: boolean = true;
+  timers: Timer[] = [];
+  private nextTimerId: number = 1;
+  private nextPaintAt: number = 0;
+
+  constructor(options: AppOptions = {}) {
+    this.term = options.terminal !== undefined ? options.terminal : new Terminal(options);
+    if (options.fps !== undefined) this.fps = options.fps;
+    this.screen = new Screen(80, 24, this.term.mode);
+  }
+
+  get cols(): number {
+    return this.screen.cols;
+  }
+
+  get rows(): number {
+    return this.screen.rows;
+  }
+
+  get frameBudgetMs(): number {
+    if (this.fps <= 0) return 0;
+    return 1000 / this.fps;
+  }
+
+  // Ask for a frame. Idempotent, and cheap: this is the only way a widget says
+  // "something changed", so the loop never has to guess.
+  requestFrame(): void {
+    this.dirty = true;
+  }
+
+  setTimeout(callback: () => void, ms: number): number {
+    return this.addTimer(callback, ms, 0);
+  }
+
+  setInterval(callback: () => void, ms: number): number {
+    const period = Math.max(1, Math.floor(ms));
+    return this.addTimer(callback, period, period);
+  }
+
+  clearTimer(id: number): void {
+    const kept: Timer[] = [];
+    for (const timer of this.timers) {
+      if (timer.id !== id) kept.push(timer);
+    }
+    this.timers = kept;
+  }
+
+  private addTimer(callback: () => void, ms: number, period: number): number {
+    const id = this.nextTimerId;
+    this.nextTimerId++;
+    const at = nowMs() + Math.max(0, ms);
+    this.timers.push(new Timer(id, at, period, callback));
+    return id;
+  }
+
+  quit(): void {
+    this.running = false;
+  }
+
+  // Everything the program set up goes away in reverse: the loop stops asking
+  // for frames, the terminal gets its modes back.
+  run(): void {
+    const errors: string[] = [];
+    const started = this.term.start();
+    this.screen.mode = this.term.mode;
+    this.screen.resize(this.term.cols, this.term.rows);
+    this.running = true;
+    this.dirty = true;
+    this.nextPaintAt = nowMs();
+    try {
+      while (this.running) {
+        const before = nowMs();
+        const wait = this.waitMs(before);
+        const event: any = tui.key(wait);
+        if (event !== null) {
+          this.handleEvent(event);
+          // Drain whatever else is already buffered, without waiting: typing
+          // faster than a frame must not leave the loop a key behind.
+          for (let i = 0; i < 64; i++) {
+            const more: any = tui.key(0);
+            if (more === null) break;
+            this.handleEvent(more);
+          }
+        }
+        this.runDueTimers();
+        if (this.term.refreshSize()) {
+          this.screen.resize(this.term.cols, this.term.rows);
+          const resized = this.onResize;
+          if (resized !== null) resized(this, this.term.cols, this.term.rows);
+          this.dirty = true;
+        }
+        const now = nowMs();
+        if (this.dirty && now >= this.nextPaintAt) this.paint();
+      }
+    } finally {
+      this.term.stop();
+    }
+    return;
+  }
+
+  // How long the loop may wait for input: an hour when nothing is animating and
+  // no timer is pending, otherwise until the next frame or the next timer.
+  private waitMs(before: number): number {
+    let wait = 1000;
+    if (this.dirty) wait = Math.max(1, Math.floor(this.nextPaintAt - before));
+    let nextTimer = Infinity;
+    for (const timer of this.timers) {
+      if (timer.at < nextTimer) nextTimer = timer.at;
+    }
+    if (nextTimer !== Infinity) {
+      const untilTimer = Math.max(1, Math.floor(nextTimer - before));
+      if (untilTimer < wait) wait = untilTimer;
+    }
+    if (wait > 1000) wait = 1000;
+    return wait;
+  }
+
+  private handleEvent(event: any): void {
+    const name: string = String(event.name);
+    if (name === "mouse" && event.pressed === false) {
+      // A release is the same event with its button: the widgets decide what
+      // that means, and this layer only routes.
+    }
+    if (name === "c" && event.ctrl === true && this.quitOnCtrlC) {
+      this.running = false;
+      return;
+    }
+    const handle = this.onKey;
+    if (handle !== null) {
+      if (handle(this, event)) return;
+    }
+  }
+
+  private runDueTimers(): void {
+    if (this.timers.length === 0) return;
+    const now = nowMs();
+    let anyDue = false;
+    const due: Timer[] = [];
+    for (const timer of this.timers) {
+      if (timer.at <= now) due.push(timer);
+    }
+    if (due.length === 0) return;
+    for (const timer of due) {
+      if (timer.period > 0) {
+        timer.at = now + timer.period;
+      } else {
+        this.clearTimer(timer.id);
+      }
+      timer.callback();
+      anyDue = true;
+    }
+    if (anyDue) this.dirty = true;
+  }
+
+  // One frame: ask the program to draw, then send only what changed.
+  paint(): void {
+    const started = nowMs();
+    this.screen.buf.clear();
+    const draw = this.onFrame;
+    if (draw !== null) draw(this);
+    const bytes = this.screen.render();
+    this.lastBytes = bytes.length;
+    this.term.write(bytes);
+    const ended = nowMs();
+    this.lastFrameMs = ended - started;
+    this.totalFrameMs += this.lastFrameMs;
+    if (this.lastFrameMs > this.maxFrameMs) this.maxFrameMs = this.lastFrameMs;
+    this.frames++;
+    this.dirty = false;
+    const budget = this.frameBudgetMs;
+    if (budget > 0) {
+      this.nextPaintAt = Math.max(ended, this.nextPaintAt + budget);
+      if (this.nextPaintAt < ended) this.nextPaintAt = ended;
+    } else {
+      this.nextPaintAt = ended;
+    }
+  }
+
+  // Milliseconds per frame since the loop started, and the worst frame.
+  stats(): any {
+    const mean = this.frames === 0 ? 0 : this.totalFrameMs / this.frames;
+    return {
+      frames: this.frames,
+      meanMs: mean,
+      maxMs: this.maxFrameMs,
+      lastBytes: this.lastBytes,
+      cells: this.screen.lastCells };
+  }
+}
