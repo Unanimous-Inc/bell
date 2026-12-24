@@ -109,10 +109,23 @@ const log = new LogPane();                                  // follows the newes
 ```
 
 `ListView` (selection and scroll that stay together), `InputField` (cursor,
-selection, editing keys, paste, masking), `Table` (columns, a header, sorting
-hooks), `Tabs`, `Spinner`, `ProgressBar`, `LogPane`, `Modal`, `Confirm`,
-`Toast`, on top of `Text`, `Panel`, `Stack`, `Spacer` and `Divider`. A `Theme`
-sets every widget's colours at once.
+selection, editing keys, paste, masking), `TextArea` (many lines, soft wrap, a
+cursor that walks the visual rows a long paragraph was wrapped into), `Table`
+(columns, a header, sorting hooks), `Tabs`, `Spinner`, `ProgressBar`, `LogPane`,
+`Modal`, `Confirm`, `Toast`, on top of `Text`, `Panel`, `Stack`, `Spacer` and
+`Divider`. A `Theme` sets every widget's colours at once.
+
+Wrapping a widget that scrolls in a `Scroll` gives it the shared scroll model:
+`contentRows` says how much there is, the viewport keeps the offset inside
+`0 .. contentRows - rows`, draws the scrollbar in one column of its own and
+moves on the wheel, the arrows, the page keys and home/end. `onScroll` hands the
+new offset to the widget inside, which draws itself at it:
+
+```tandem
+const scroll = new Scroll(list);
+scroll.contentRows = list.items.length;
+scroll.onScroll = (at: number): void => { list.offset = at; };
+```
 
 ## Examples
 

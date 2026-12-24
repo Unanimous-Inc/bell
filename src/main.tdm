@@ -81,4 +81,6 @@ export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
 export { Spinner, ProgressBar } from "./progress.tdm";
 export { LogPane, LogLine } from "./logpane.tdm";
+export { Scroll, drawScrollbar } from "./scroll.tdm";
+export { TextArea } from "./textarea.tdm";
 export { Modal, Confirm, Toast, FocusArea, leavesOf } from "./overlay.tdm";

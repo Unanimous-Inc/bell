@@ -1,0 +1,411 @@
+// A box you type more than one line into.
+//
+// The text is the truth: rows are its lines, and where the cursor sits is a row
+// and a column in code points, so a wide glyph is one step and never half of
+// two. Drawing wraps a row that is longer than the box into as many visual rows
+// as it needs; moving up and down walks those visual rows and keeps the column
+// it started from, which is what makes the cursor usable inside a paragraph
+// that has been wrapped. The viewport follows the cursor: the offset only moves
+// when the cursor would leave the box, so the text does not jump while you type
+// in the middle of it.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { charWidth, codePoints } from "./width.tdm";
+import { ATTR_REVERSE } from "./color.tdm";
+
+// One visual row: the logical row it comes from and the half-open range of
+// code points it shows.
+class Chunk {
+  row: number = 0;
+  start: number = 0;
+  end: number = 0;
+  constructor(row: number, start: number, end: number) {
+    this.row = row;
+    this.start = start;
+    this.end = end;
+  }
+}
+
+fn joinChars(chars: string[]): string {
+  let out = "";
+  for (const ch of chars) out += ch;
+  return out;
+}
+
+export class TextArea extends Widget {
+  text: string = "";
+  // Where the cursor is: a row in `rows()` and a column in code points.
+  row: number = 0;
+  col: number = 0;
+  // The first visual row on screen.
+  offset: number = 0;
+  theme: Theme = Theme.dark();
+  wrap: boolean = true;
+  onChange: ((value: string) => void) | null = null;
+
+  constructor(text: string = "") {
+    super();
+    this.focusableFlag = true;
+    this.setText(text);
+  }
+
+  rows(): string[] {
+    return this.text.split("\n");
+  }
+
+  // One column is kept clear on the right, the way a field keeps one on the
+  // left: the cursor has to have a cell to sit in at the end of a line.
+  get textWidth(): number {
+    return Math.max(1, this.rect.w - 1);
+  }
+
+  setText(text: string): void {
+    this.text = text;
+    const lines = this.rows();
+    if (this.row > lines.length - 1) this.row = lines.length - 1;
+    if (this.row < 0) this.row = 0;
+    const width = codePoints(lines[this.row]).length;
+    if (this.col > width) this.col = width;
+    if (this.col < 0) this.col = 0;
+  }
+
+  // The visual rows the text makes at a given width.
+  chunks(width: number): Chunk[] {
+    const out: Chunk[] = [];
+    const lines = this.rows();
+    const room = Math.max(1, width);
+    for (let r = 0; r < lines.length; r++) {
+      const chars = codePoints(lines[r]);
+      if (chars.length === 0 || !this.wrap) {
+        out.push(new Chunk(r, 0, chars.length));
+        continue;
+      }
+      let start = 0;
+      let used = 0;
+      for (let i = 0; i < chars.length; i++) {
+        const w = charWidth(chars[i]);
+        if (used + w > room && i > start) {
+          out.push(new Chunk(r, start, i));
+          start = i;
+          used = 0;
+        }
+        used += w;
+      }
+      out.push(new Chunk(r, start, chars.length));
+    }
+    if (out.length === 0) out.push(new Chunk(0, 0, 0));
+    return out;
+  }
+
+  // The visual row the cursor is on: the last one that starts at or before the
+  // cursor's column, so the cursor at the end of a full line is on the next
+  // visual row rather than off the edge of the one before it.
+  cursorChunk(chunks: Chunk[]): number {
+    let at = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      if (c.row !== this.row) continue;
+      if (c.start <= this.col) at = i;
+    }
+    return at;
+  }
+
+  // The cursor stays inside the box; the offset moves only as far as it must.
+  ensureVisible(): void {
+    const chunks = this.chunks(this.textWidth);
+    const height = Math.max(1, this.rect.h);
+    let at = this.cursorChunk(chunks);
+    if (at < this.offset) this.offset = at;
+    if (at >= this.offset + height) this.offset = at - height + 1;
+    const most = chunks.length - height;
+    if (this.offset > most) this.offset = most;
+    if (this.offset < 0) this.offset = 0;
+  }
+
+  private commit(rows: string[]): void {
+    this.text = rows.join("\n");
+    const changed = this.onChange;
+    if (changed !== null) changed(this.text);
+    this.ensureVisible();
+  }
+
+  insert(typed: string): void {
+    const lines = this.rows();
+    const chars = codePoints(lines[this.row]);
+    const before = joinChars(chars.slice(0, this.col));
+    const after = joinChars(chars.slice(this.col));
+    const parts = typed.split("\n");
+    if (parts.length === 1) {
+      lines[this.row] = before + typed + after;
+      this.col += codePoints(typed).length;
+    } else {
+      const hmm: string[] = [];
+      for (let i = 0; i <= this.row; i++) hmm.push(lines[i]);
+      hmm[hmm.length - 1] = before + parts[0];
+      for (let i = 1; i < parts.length - 1; i++) hmm.push(parts[i]);
+      hmm.push(parts[parts.length - 1] + after);
+      for (let i = this.row + 1; i < lines.length; i++) hmm.push(lines[i]);
+      this.row += parts.length - 1;
+      this.col = codePoints(parts[parts.length - 1]).length;
+      this.commit(hmm);
+      return;
+    }
+    this.commit(lines);
+  }
+
+  newline(): void {
+    this.insert("\n");
+  }
+
+  backspace(): void {
+    const lines = this.rows();
+    if (this.col > 0) {
+      const chars = codePoints(lines[this.row]);
+      const next: string[] = [];
+      for (let i = 0; i < chars.length; i++) {
+        if (i !== this.col - 1) next.push(chars[i]);
+      }
+      lines[this.row] = joinChars(next);
+      this.col--;
+      this.commit(lines);
+      return;
+    }
+    if (this.row === 0) return;
+    const previous = codePoints(lines[this.row - 1]);
+    const here = lines[this.row];
+    this.row--;
+    this.col = previous.length;
+    lines[this.row] = joinChars(previous) + here;
+    const next: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (i !== this.row + 1) next.push(lines[i]);
+    }
+    this.commit(next);
+  }
+
+  deleteForward(): void {
+    const lines = this.rows();
+    const chars = codePoints(lines[this.row]);
+    if (this.col < chars.length) {
+      const next: string[] = [];
+      for (let i = 0; i < chars.length; i++) {
+        if (i !== this.col) next.push(chars[i]);
+      }
+      lines[this.row] = joinChars(next);
+      this.commit(lines);
+      return;
+    }
+    if (this.row >= lines.length - 1) return;
+    lines[this.row] = lines[this.row] + lines[this.row + 1];
+    const next: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (i !== this.row + 1) next.push(lines[i]);
+    }
+    this.commit(next);
+  }
+
+  private rowLength(row: number): number {
+    const lines = this.rows();
+    if (row < 0 || row >= lines.length) return 0;
+    return codePoints(lines[row]).length;
+  }
+
+  moveLeft(): void {
+    if (this.col > 0) {
+      this.col--;
+    } else if (this.row > 0) {
+      this.row--;
+      this.col = this.rowLength(this.row);
+    }
+    this.ensureVisible();
+  }
+
+  moveRight(): void {
+    if (this.col < this.rowLength(this.row)) {
+      this.col++;
+    } else if (this.row < this.rows().length - 1) {
+      this.row++;
+      this.col = 0;
+    }
+    this.ensureVisible();
+  }
+
+  // Up and down walk visual rows: the column the cursor is in travels with it,
+  // clamped to the length of the row it lands on.
+  moveUp(): void {
+    const chunks = this.chunks(this.textWidth);
+    const at = this.cursorChunk(chunks);
+    if (at === 0) {
+      this.col = 0;
+      this.ensureVisible();
+      return;
+    }
+    const here = chunks[at];
+    const there = chunks[at - 1];
+    const offset = this.col - here.start;
+    let next = there.start + offset;
+    if (next > there.end) next = there.end;
+    this.row = there.row;
+    this.col = next;
+    this.ensureVisible();
+  }
+
+  moveDown(): void {
+    const chunks = this.chunks(this.textWidth);
+    const at = this.cursorChunk(chunks);
+    if (at >= chunks.length - 1) {
+      this.col = this.rowLength(this.row);
+      this.ensureVisible();
+      return;
+    }
+    const here = chunks[at];
+    const there = chunks[at + 1];
+    const offset = this.col - here.start;
+    let next = there.start + offset;
+    if (next > there.end) next = there.end;
+    this.row = there.row;
+    this.col = next;
+    this.ensureVisible();
+  }
+
+  home(): void {
+    const chunks = this.chunks(this.textWidth);
+    const here = chunks[this.cursorChunk(chunks)];
+    this.col = here.start;
+    this.ensureVisible();
+  }
+
+  end(): void {
+    const chunks = this.chunks(this.textWidth);
+    const here = chunks[this.cursorChunk(chunks)];
+    this.col = here.end;
+    this.ensureVisible();
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "press") {
+        this.ensureVisible();
+        const chunks = this.chunks(this.textWidth);
+        const index = this.offset + (event.y - this.rect.y);
+        if (index >= 0 && index < chunks.length) {
+          const chunk = chunks[index];
+          let col = chunk.start + (event.x - this.rect.x);
+          if (col > chunk.end) col = chunk.end;
+          if (col < chunk.start) col = chunk.start;
+          this.row = chunk.row;
+          this.col = col;
+          this.ensureVisible();
+        }
+        return true;
+      }
+      return true;
+    }
+    if (event.kind === EventKind.Paste) {
+      this.insert(event.text);
+      return true;
+    }
+    if (event.kind === EventKind.Text) {
+      this.insert(event.text);
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    if (event.name === "left") {
+      this.moveLeft();
+      return true;
+    }
+    if (event.name === "right") {
+      this.moveRight();
+      return true;
+    }
+    if (event.name === "up") {
+      this.moveUp();
+      return true;
+    }
+    if (event.name === "down") {
+      this.moveDown();
+      return true;
+    }
+    if (event.name === "home") {
+      this.home();
+      return true;
+    }
+    if (event.name === "end") {
+      this.end();
+      return true;
+    }
+    if (event.name === "pageup") {
+      const page = Math.max(1, this.rect.h - 1);
+      for (let i = 0; i < page; i++) this.moveUp();
+      return true;
+    }
+    if (event.name === "pagedown") {
+      const page = Math.max(1, this.rect.h - 1);
+      for (let i = 0; i < page; i++) this.moveDown();
+      return true;
+    }
+    if (event.name === "backspace") {
+      this.backspace();
+      return true;
+    }
+    if (event.name === "delete") {
+      this.deleteForward();
+      return true;
+    }
+    if (event.name === "return") {
+      this.newline();
+      return true;
+    }
+    if (event.name === "space") {
+      this.insert(" ");
+      return true;
+    }
+    return false;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const lines = this.rows();
+    let widest = 0;
+    for (const line of lines) {
+      const width = unicode.width(line);
+      if (width > widest) widest = width;
+    }
+    return [Math.min(maxW, Math.max(1, widest + 1)), Math.min(maxH, Math.max(1, lines.length))];
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    this.ensureVisible();
+    const lines = this.rows();
+    const chunks = this.chunks(this.textWidth);
+    const height = this.rect.h;
+    for (let i = 0; i < height; i++) {
+      const index = this.offset + i;
+      if (index >= chunks.length) break;
+      const chunk = chunks[index];
+      const chars = codePoints(lines[chunk.row]);
+      const shown = joinChars(chars.slice(chunk.start, chunk.end));
+      buf.setPadded(this.rect.x, this.rect.y + i, shown, this.rect.w, this.theme.text);
+    }
+    if (!this.focused) return;
+    const at = this.cursorChunk(chunks) - this.offset;
+    if (at < 0 || at >= height) return;
+    const chunk = chunks[this.cursorChunk(chunks)];
+    const x = this.rect.x + (this.col - chunk.start);
+    if (x < this.rect.x || x >= this.rect.right) return;
+    const chars = codePoints(lines[chunk.row]);
+    const under = this.col < chars.length ? chars[this.col] : " ";
+    buf.set(
+      x,
+      this.rect.y + at,
+      under,
+      this.theme.selection.fg,
+      this.theme.selection.bg,
+      ATTR_REVERSE
+    );
+  }
+}

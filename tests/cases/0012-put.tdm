@@ -35,7 +35,10 @@ buf.put(9, 0, "z");
 buf.put(-1, 0, "z");
 buf.put(0, 9, "z");
 const lines = buf.lines();
-assert(lines[0] === " xy   ", "the cells already written stay and nothing wraps in, got [" + lines[0] + "]");
+assert(
+  lines[0] === " xy   ",
+  "the cells already written stay and nothing wraps in, got [" + lines[0] + "]"
+);
 assert(lines[1] === "      ", "the other row is untouched");
 
 // Out-of-range cells never crash and are never drawn, which is why a renderer

@@ -1,0 +1,156 @@
+// A viewport over rows of content: the scroll position, the scrollbar, and the
+// keys that move it.
+//
+// A scrolling widget keeps its own offset and draws only the rows its rectangle
+// has room for; the viewport owns the arithmetic everyone would otherwise copy:
+// how far the content can go, how much of the track the thumb fills, and the
+// keys — the wheel, up and down, page keys, home and end. `onScroll` hands the
+// new offset back so the widget inside can be drawn at it.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+
+// The scrollbar in one column: a track of thin lines and a thumb whose length
+// is the share of the content that is visible. A content that fits has no bar.
+export fn drawScrollbar(
+  buf: Buffer,
+  x: number,
+  y: number,
+  rows: number,
+  offset: number,
+  content: number,
+  theme: Theme
+): void {
+  if (rows <= 0 || content <= rows) return;
+  const track = rows;
+  let thumb = Math.floor((track * rows) / content);
+  if (thumb < 1) thumb = 1;
+  if (thumb > track) thumb = track;
+  const span = Math.max(1, content - rows);
+  let start = Math.floor((offset * (track - thumb)) / span);
+  if (start < 0) start = 0;
+  if (start > track - thumb) start = track - thumb;
+  for (let row = 0; row < track; row++) {
+    const on = row >= start && row < start + thumb;
+    buf.set(x, y + row, on ? "█" : "│", on ? theme.accent.fg : theme.dim.fg, COLOR_DEFAULT, 0);
+  }
+}
+
+export class Scroll extends Widget {
+  // The widget drawn in the viewport. It keeps its own `offset`; onScroll tells
+  // it what the viewport moved that to.
+  child: Widget | null = null;
+  // The first row of content that is on screen, and the number of rows the
+  // content needs in total.
+  offset: number = 0;
+  contentRows: number = 0;
+  theme: Theme = Theme.dark();
+  bar: boolean = true;
+  onScroll: ((offset: number) => void) | null = null;
+
+  constructor(child: Widget | null = null) {
+    super();
+    this.child = child;
+  }
+
+  // The rows the viewport shows, which is its rectangle minus the bar column
+  // when there is a bar.
+  get pageRows(): number {
+    return Math.max(1, this.rect.h);
+  }
+
+  get needsBar(): boolean {
+    return this.bar && this.contentRows > this.pageRows;
+  }
+
+  get maxOffset(): number {
+    const most = this.contentRows - this.pageRows;
+    return most > 0 ? most : 0;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const child = this.child;
+    if (child === null) return [Math.min(maxW, 1), Math.min(maxH, 1)];
+    const inner = child.measure(Math.max(0, maxW - 1), maxH);
+    const rows = this.contentRows > 0 ? this.contentRows : inner[1];
+    return [Math.min(maxW, inner[0] + 1), Math.min(maxH, rows)];
+  }
+
+  arrange(): void {
+    const child = this.child;
+    if (child === null) return;
+    const room = this.rect.w - (this.needsBar ? 1 : 0);
+    child.layout(new Rect(this.rect.x, this.rect.y, Math.max(1, room), this.rect.h));
+  }
+
+  scrollTo(next: number): void {
+    let wanted = next;
+    if (wanted < 0) wanted = 0;
+    if (wanted > this.maxOffset) wanted = this.maxOffset;
+    if (wanted === this.offset) return;
+    this.offset = wanted;
+    const moved = this.onScroll;
+    if (moved !== null) moved(this.offset);
+  }
+
+  scrollBy(rows: number): void {
+    this.scrollTo(this.offset + rows);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.scrollBy(-event.wheel * 3);
+        return true;
+      }
+      return false;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    const page = Math.max(1, this.pageRows - 1);
+    if (event.name === "down" || event.name === "j") {
+      this.scrollBy(1);
+      return true;
+    }
+    if (event.name === "up" || event.name === "k") {
+      this.scrollBy(-1);
+      return true;
+    }
+    if (event.name === "pagedown") {
+      this.scrollBy(page);
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.scrollBy(-page);
+      return true;
+    }
+    if (event.name === "home") {
+      this.scrollTo(0);
+      return true;
+    }
+    if (event.name === "end") {
+      this.scrollTo(this.maxOffset);
+      return true;
+    }
+    return false;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const child = this.child;
+    if (child !== null) child.render(buf);
+    if (!this.needsBar) return;
+    drawScrollbar(
+      buf,
+      this.rect.right - 1,
+      this.rect.y,
+      this.rect.h,
+      this.offset,
+      this.contentRows,
+      this.theme
+    );
+  }
+}

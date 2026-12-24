@@ -1,0 +1,91 @@
+// The scroll viewport: clamped offsets, the keys that move them, the child it
+// lays out beside its scrollbar, and the callback that tells the child where to
+// draw.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { Scroll } from "../../src/scroll.tdm";
+import { Theme } from "../../src/theme.tdm";
+import { ListView } from "../../src/listview.tdm";
+
+fn key(scroll: Scroll, name: string): void {
+  scroll.handle(Event.makeKey(name, false, false, false));
+}
+
+const list = new ListView(["one", "two", "three", "four", "five", "six", "seven", "eight"]);
+const scroll = new Scroll(list);
+scroll.theme = Theme.dark();
+scroll.contentRows = 8;
+scroll.layout(new Rect(0, 0, 12, 4));
+scroll.arrange();
+
+// The child is drawn beside the bar, so it is one column narrower.
+assert(scroll.needsBar === true, "eight rows in four needs a bar");
+assert(list.rect.w === 11, "the list gives up a column to the bar, got " + String(list.rect.w));
+assert(scroll.maxOffset === 4, "the content can move four rows, got " + String(scroll.maxOffset));
+
+// Keys move the offset and stop at the ends.
+key(scroll, "down");
+assert(scroll.offset === 1, "down moves one row");
+key(scroll, "end");
+assert(scroll.offset === 4, "end is the last page, got " + String(scroll.offset));
+key(scroll, "down");
+assert(scroll.offset === 4, "past the end stays at the end");
+key(scroll, "up");
+assert(scroll.offset === 3, "up moves one row back");
+key(scroll, "pageup");
+assert(
+  scroll.offset === 0,
+  "a page is the box's rows less one, which reaches the top from row 3, got " + String(scroll.offset)
+);
+key(scroll, "down");
+key(scroll, "home");
+assert(scroll.offset === 0, "home is the top");
+
+// The wheel moves three rows a notch, and the callback carries the offset to
+// the widget inside so it can draw at it.
+let told = -1;
+scroll.onScroll = (at: number): void => {
+  told = at;
+  list.offset = at;
+};
+scroll.handle(Event.makeMouse(1, 1, 0, "wheel", -1));
+assert(scroll.offset === 3, "a wheel down is three rows, got " + String(scroll.offset));
+assert(told === 3, "onScroll was called with the new offset, got " + String(told));
+assert(list.offset === 3, "the list was moved to it");
+scroll.handle(Event.makeMouse(1, 1, 0, "wheel", 1));
+assert(scroll.offset === 0, "a wheel up is three rows back, got " + String(scroll.offset));
+
+// A click on the viewport does not scroll it: the widget inside gets the click.
+assert(
+  scroll.handle(Event.makeMouse(1, 1, 0, "press", 0)) === false,
+  "a plain press is not the viewport's"
+);
+
+// When the content fits there is no bar and the child keeps the whole width.
+const short = new Scroll(new ListView(["a", "b"]));
+short.contentRows = 2;
+short.layout(new Rect(0, 0, 12, 4));
+short.arrange();
+assert(short.needsBar === false, "two rows in four fit");
+assert(short.child !== null && short.child.rect.w === 12, "no bar, no lost column");
+key(short, "down");
+assert(short.offset === 0, "nothing to scroll, the offset stays at zero");
+
+// The bar is drawn on the right edge and the thumb fills half the track when
+// half the content is visible.
+const buf = new Buffer(12, 4);
+scroll.offset = 0;
+scroll.onScroll = null;
+scroll.render(buf);
+let thumb = "";
+for (let y = 0; y < 4; y++) thumb += buf.get(11, y);
+assert(thumb === "██││", "eight rows in four, the thumb is half the track, got " + thumb);
+scroll.offset = 4;
+buf.clear();
+scroll.render(buf);
+thumb = "";
+for (let y = 0; y < 4; y++) thumb += buf.get(11, y);
+assert(thumb === "││██", "at the bottom the thumb is at the bottom, got " + thumb);
+
+println("0019-scroll ok");

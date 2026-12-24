@@ -13,7 +13,10 @@ assert(screen.lastBytes === 0, "nothing has been written yet");
 
 screen.buf.set(0, 0, "hello");
 const first = screen.render();
-assert(screen.lastBytes === first.length, "the bytes are the frame's own length, got " + String(screen.lastBytes) + " for " + String(first.length));
+assert(
+  screen.lastBytes === first.length,
+  "the bytes are the frame's own length, got " + String(screen.lastBytes) + " for " + String(first.length)
+);
 assert(screen.lastBytes > 0, "a full frame costs bytes");
 
 // An idle frame costs nothing and says so.
