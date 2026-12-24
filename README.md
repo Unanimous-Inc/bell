@@ -119,10 +119,10 @@ sets every widget's colours at once.
 Four complete programs, each built and run the way a person would:
 
 ```sh
-tandem build examples/file-browser -o /tmp/files && /tmp/files   # or: tandem run examples/file-browser
-tandem build examples/form         -o /tmp/form  && /tmp/form
-tandem build examples/live-table   -o /tmp/table && /tmp/table
-tandem build examples/frametime    -o /tmp/time  && /tmp/time
+tandem build examples/file-browser/main.tdm -o /tmp/files && /tmp/files
+tandem build examples/form/main.tdm         -o /tmp/form  && /tmp/form
+tandem build examples/live-table/main.tdm   -o /tmp/table && /tmp/table
+tandem build examples/frametime/main.tdm    -o /tmp/time  && /tmp/time
 ```
 
 - **file-browser** — a directory in a `ListView` beside a panel that previews
@@ -205,7 +205,7 @@ import { App, Buffer, Rect, rgb, ansi } from "../bell/src/main.tdm";
 Build and run it with the compiler:
 
 ```sh
-tandem run examples/cells          # or: tandem build examples/cells -o cells
+tandem run examples/cells/main.tdm         # or: tandem build examples/cells/main.tdm -o cells
 ```
 
 `q` or `ctrl-c` leaves.
@@ -240,7 +240,7 @@ screenshots in `docs/` are made, so a frame in the documentation is a frame the
 program actually drew.
 
 ```sh
-tandem build examples/cells -o /tmp/cells
+tandem build examples/cells/main.tdm -o /tmp/cells
 python3 tools/ptyrun.py --cols 100 --rows 30 --out /tmp/frames.json \
     --step '400:' --label start --step '300:q' -- /tmp/cells
 python3 tools/frames.py /tmp/frames.json -o /tmp/frames.html
