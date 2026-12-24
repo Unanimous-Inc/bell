@@ -118,14 +118,17 @@ cursor that walks the visual rows a long paragraph was wrapped into), `Table`
 Wrapping a widget that scrolls in a `Scroll` gives it the shared scroll model:
 `contentRows` says how much there is, the viewport keeps the offset inside
 `0 .. contentRows - rows`, draws the scrollbar in one column of its own and
-moves on the wheel, the arrows, the page keys and home/end. `onScroll` hands the
-new offset to the widget inside, which draws itself at it:
+moves on the wheel, the arrows, the page keys and home/end. a `ListView`, `Table` or
+`TextArea` placed inside it says how many rows it has and where it is drawing
+from (`contentRows`, `scrollOffset`), so the viewport needs no wiring:
 
 ```tandem
-const scroll = new Scroll(list);
-scroll.contentRows = list.items.length;
-scroll.onScroll = (at: number): void => { list.offset = at; };
+const scroll = new Scroll(table);   // reads the table's rows, draws its bar
+scroll.onScroll = (at: number): void => { table.offset = at; };   // optional
 ```
+
+A widget that is not one of those still scrolls: give the viewport its
+`contentRows` and hand it the offset in `onScroll`.
 
 ## Examples
 

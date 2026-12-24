@@ -1,0 +1,124 @@
+// A table in a viewport: the widths it gives a narrow box, a header arrow that
+// is never clipped away, the selection kept on screen through a resize, and the
+// viewport reading the table's own rows and offset.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { Table } from "../../src/table.tdm";
+import { Scroll } from "../../src/scroll.tdm";
+import { Text } from "../../src/widget.tdm";
+
+fn key(table: Table, name: string): void {
+  table.handle(Event.makeKey(name, false, false, false));
+}
+
+const rows: string[][] = [];
+for (let i = 0; i < 10; i++) rows.push(["row" + String(i), String(i * 10), "kind"]);
+
+const table = new Table(["name", "size", "kind"], rows);
+table.widths = [6, 4, 0];
+table.layout(new Rect(0, 0, 30, 6)); // header, rule, four body rows
+
+assert(
+  table.visibleRows === 4,
+  "a six-row rectangle shows four body rows, got " + String(table.visibleRows)
+);
+assert(table.contentRows === 10, "ten rows of content");
+
+// Wide enough: the fixed columns as asked, the flexible one takes the rest.
+const wide = table.columnWidths(30);
+assert(wide[0] === 6 && wide[1] === 4, "fixed columns keep their width, got " + wide.join(","));
+assert(wide[2] === 30 - 6 - 4 - 2, "the flexible column fills the rest, got " + String(wide[2]));
+
+// Narrower than its columns: they shrink in proportion and the row still fits
+// the rectangle, which is what stops a narrow terminal drawing past its edge.
+const narrow = table.columnWidths(12);
+let inside = 0;
+for (const width of narrow) inside += width;
+inside += narrow.length - 1;
+assert(inside <= 12, "the columns fit a twelve-column table, got " + String(inside));
+assert(narrow[0] >= narrow[1], "the wider column is still the wider one, got " + narrow.join(","));
+assert(narrow[2] >= 1, "the flexible column does not vanish, got " + narrow.join(","));
+
+// The sort arrow is drawn inside the sorted column's width: a label that fills
+// the column loses a character, not the arrow.
+table.widths = [4, 4, 0];
+table.sortColumn = 0;
+table.ascending = false;
+const buf = new Buffer(30, 6);
+table.layout(new Rect(0, 0, 30, 6));
+table.render(buf);
+const header = buf.lines()[0];
+assert(
+  header.startsWith("nam▼"),
+  "the arrow takes the last cell of the column, got [" + header.slice(0, 6) + "]"
+);
+
+// Moving the selection scrolls the body; the last row is on screen at the end.
+table.handle(Event.makeKey("end", false, false, false));
+assert(table.selected === 9, "end selects the last row");
+assert(
+  table.offset === 6,
+  "ten rows in a four-row body at the end starts at 6, got " + String(table.offset)
+);
+const last = new Buffer(30, 6);
+table.render(last);
+assert(
+  last.lines()[5].startsWith("row9"),
+  "the last row is the bottom of the body, got [" + last.lines()[5].slice(0, 8) + "]"
+);
+
+// A resize keeps the selection visible: the same selection in a shorter body
+// moves the offset so its row is still drawn.
+table.selected = 4;
+table.offset = 0;
+table.layout(new Rect(0, 0, 30, 4)); // two body rows
+assert(table.visibleRows === 2, "a four-row rectangle shows two body rows");
+assert(
+  table.offset === 3,
+  "row 4 in a two-row body starts the page at 3, got " + String(table.offset)
+);
+
+// In a viewport the table gets the bar's column and the viewport reads what the
+// table says about itself: no contentRows to set by hand, no callback to wire.
+const list = new Table(["name", "size"], rows);
+list.layout(new Rect(0, 0, 20, 6));
+const scroll = new Scroll(list);
+scroll.layout(new Rect(0, 0, 20, 6));
+scroll.arrange();
+assert(
+  scroll.childRows() === 10,
+  "the viewport reads the table's rows, got " + String(scroll.childRows())
+);
+assert(scroll.needsBar === true, "ten rows in a six-row viewport needs a bar");
+assert(list.rect.w === 19, "the table gives up a column to the bar, got " + String(list.rect.w));
+assert(scroll.maxOffset === 4, "the viewport can move four rows, got " + String(scroll.maxOffset));
+
+// The table scrolls itself with its own keys; the viewport takes the offset
+// before it draws, so the thumb is where the table is.
+list.handle(Event.makeKey("end", false, false, false));
+assert(list.offset === 6, "the table's own end scrolled its body, got " + String(list.offset));
+const painted = new Buffer(20, 6);
+scroll.render(painted);
+assert(scroll.offset === 6, "the viewport followed the table, got " + String(scroll.offset));
+
+// And the viewport's own keys move the offset it owns.
+scroll.scrollTo(0);
+assert(scroll.offset === 0, "the viewport went back to the top");
+
+// A child that has neither field is not a mistake: the viewport uses what the
+// caller set and draws it.
+const label = new Text("just a line");
+const plain = new Scroll(label);
+plain.contentRows = 3;
+plain.layout(new Rect(0, 0, 12, 2));
+plain.arrange();
+assert(
+  plain.childRows() === 3,
+  "no contentRows on the child, the caller's count is used, got " + String(plain.childRows())
+);
+assert(plain.needsBar === true, "three rows in two needs a bar");
+plain.syncFromChild();
+assert(plain.offset === 0, "a child without an offset leaves the viewport's alone");
+
+println("0020-table-scroll ok");
