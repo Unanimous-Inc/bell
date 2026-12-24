@@ -50,6 +50,10 @@ export class Scroll extends Widget {
   theme: Theme = Theme.dark();
   bar: boolean = true;
   onScroll: ((offset: number) => void) | null = null;
+  // The offset the viewport last pushed to its child. A child that answers a
+  // key of its own and reports a different offset has moved itself, and the
+  // viewport follows it rather than arguing.
+  private pushed: number = 0;
 
   constructor(child: Widget | null = null) {
     super();
@@ -62,12 +66,35 @@ export class Scroll extends Widget {
     return Math.max(1, this.rect.h);
   }
 
+  // What there is to scroll: the child's own `contentRows` when it has one (a
+  // Table or a TextArea knows), and what the caller set otherwise.
+  childRows(): number {
+    const child = this.child;
+    if (child !== null) {
+      const rows = child.contentRows;
+      if (rows > 0) return rows;
+    }
+    return this.contentRows;
+  }
+
+  // The child keeps its own offset and moves it on its own keys; the viewport
+  // takes it before it draws, so the bar is where the text is.
+  syncFromChild(): void {
+    const child = this.child;
+    if (child === null) return;
+    const at = child.scrollOffset;
+    if (at !== this.pushed) {
+      this.offset = at;
+      this.pushed = at;
+    }
+  }
+
   get needsBar(): boolean {
-    return this.bar && this.contentRows > this.pageRows;
+    return this.bar && this.childRows() > this.pageRows;
   }
 
   get maxOffset(): number {
-    const most = this.contentRows - this.pageRows;
+    const most = this.childRows() - this.pageRows;
     return most > 0 ? most : 0;
   }
 
@@ -82,6 +109,7 @@ export class Scroll extends Widget {
   arrange(): void {
     const child = this.child;
     if (child === null) return;
+    this.syncFromChild();
     const room = this.rect.w - (this.needsBar ? 1 : 0);
     child.layout(new Rect(this.rect.x, this.rect.y, Math.max(1, room), this.rect.h));
   }
@@ -92,6 +120,7 @@ export class Scroll extends Widget {
     if (wanted > this.maxOffset) wanted = this.maxOffset;
     if (wanted === this.offset) return;
     this.offset = wanted;
+    this.pushed = wanted;
     const moved = this.onScroll;
     if (moved !== null) moved(this.offset);
   }
@@ -142,6 +171,7 @@ export class Scroll extends Widget {
     if (this.rect.empty) return;
     const child = this.child;
     if (child !== null) child.render(buf);
+    this.syncFromChild();
     if (!this.needsBar) return;
     drawScrollbar(
       buf,
@@ -149,7 +179,7 @@ export class Scroll extends Widget {
       this.rect.y,
       this.rect.h,
       this.offset,
-      this.contentRows,
+      this.childRows(),
       this.theme
     );
   }

@@ -38,12 +38,36 @@ export class Table extends Widget {
     return [maxW, Math.min(maxH, this.rows.length + 1)];
   }
 
+  // The rows the body shows below the header and its rule. A viewport reads
+  // these two to know how much there is and how much of it is on screen.
+  get visibleRows(): number {
+    return Math.max(1, this.rect.h - 2);
+  }
+
+  get contentRows(): number {
+    return this.rows.length;
+  }
+
+  get scrollOffset(): number {
+    return this.offset;
+  }
+
+  // A resize can leave the selection outside the body: the offset follows it
+  // back, the same way it does when the selection moves.
+  arrange(): void {
+    this.scrollIntoView();
+  }
+
   // The width of each column, in cells: the fixed ones as asked, and 0-width
-  // columns sharing what is left equally.
+  // columns sharing what is left. One cell between columns, always. A box too
+  // narrow for what was asked shrinks every column in proportion and keeps one
+  // cell for each flexible column while there is room for it — a narrow
+  // terminal gets a tighter table, never a row drawn past its edge.
   columnWidths(total: number): number[] {
     const count = this.columns.length;
     const out: number[] = [];
     if (count === 0) return out;
+    const capacity = Math.max(0, total - (count - 1));
     let fixedTotal = 0;
     let flexible = 0;
     for (let i = 0; i < count; i++) {
@@ -51,10 +75,64 @@ export class Table extends Widget {
       if (width > 0) fixedTotal += width;
       else flexible++;
     }
-    // One column of gaps between the columns.
-    const room = Math.max(0, total - (count - 1) - fixedTotal);
+    let budget = fixedTotal;
+    if (flexible > 0 && capacity >= count && capacity - flexible < budget) {
+      budget = capacity - flexible;
+    }
+    if (fixedTotal > budget && fixedTotal > 0) {
+      let spare = budget;
+      for (let i = 0; i < count; i++) {
+        const width = i < this.widths.length ? this.widths[i] : 0;
+        if (width <= 0) continue;
+        let given = Math.floor((width * budget) / fixedTotal);
+        if (given < 1 && spare > 0) given = 1;
+        if (given > spare) given = spare;
+        spare -= given;
+      }
+    }
+    let fixedUsed = 0;
+    for (let i = 0; i < count; i++) {
+      const width = i < this.widths.length ? this.widths[i] : 0;
+      if (width > 0) fixedUsed += width;
+    }
+    if (fixedTotal > budget && fixedTotal > 0) {
+      fixedUsed = 0;
+      let spare = budget;
+      const scaled: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const width = i < this.widths.length ? this.widths[i] : 0;
+        if (width <= 0) {
+          scaled.push(0);
+          continue;
+        }
+        let given = Math.floor((width * budget) / fixedTotal);
+        if (given < 1 && spare > 0) given = 1;
+        if (given > spare) given = spare;
+        spare -= given;
+        scaled.push(given);
+        fixedUsed += given;
+      }
+      const room = Math.max(0, capacity - fixedUsed);
+      const share = flexible === 0 ? 0 : Math.floor(room / flexible);
+      const left = flexible === 0 ? 0 : room - share * flexible;
+      let given = 0;
+      for (let i = 0; i < count; i++) {
+        if (scaled[i] > 0) {
+          out.push(scaled[i]);
+          continue;
+        }
+        let width = share;
+        if (given < left) {
+          width++;
+          given++;
+        }
+        out.push(width);
+      }
+      return out;
+    }
+    const room = Math.max(0, capacity - fixedUsed);
     const share = flexible === 0 ? 0 : Math.floor(room / flexible);
-    let spare = flexible === 0 ? 0 : room - share * flexible;
+    let left = flexible === 0 ? 0 : room - share * flexible;
     for (let i = 0; i < count; i++) {
       const width = i < this.widths.length ? this.widths[i] : 0;
       if (width > 0) {
@@ -62,9 +140,9 @@ export class Table extends Widget {
         continue;
       }
       let given = share;
-      if (spare > 0) {
-        given += 1;
-        spare -= 1;
+      if (left > 0) {
+        given++;
+        left--;
       }
       out.push(given);
     }
@@ -86,7 +164,7 @@ export class Table extends Widget {
   }
 
   private bodyHeight(): number {
-    return Math.max(1, this.rect.h - 2);
+    return this.visibleRows;
   }
 
   scrollIntoView(): void {
@@ -192,16 +270,15 @@ export class Table extends Widget {
     const headerStyle = this.theme.header;
     let x = this.rect.x;
     for (let i = 0; i < this.columns.length; i++) {
-      let label = this.columns[i];
-      if (i === this.sortColumn) label += this.ascending ? " ▲" : " ▼";
-      buf.set(
-        x,
-        this.rect.y,
-        padTo(clip(label, widths[i]), widths[i]),
-        headerStyle.fg,
-        headerStyle.bg,
-        headerStyle.attrs
-      );
+      // The arrow is drawn out of the column's own width, so a label that fills
+      // its column is shortened to keep the arrow rather than clipped with it.
+      let label = padTo(clip(this.columns[i], widths[i]), widths[i]);
+      if (i === this.sortColumn && widths[i] > 0) {
+        const arrow = this.ascending ? "▲" : "▼";
+        const room = widths[i] - 1;
+        label = padTo(clip(this.columns[i], room), room) + arrow;
+      }
+      buf.set(x, this.rect.y, label, headerStyle.fg, headerStyle.bg, headerStyle.attrs);
       x += widths[i] + 1;
     }
     // A rule under the header, so a row cannot be mistaken for it.

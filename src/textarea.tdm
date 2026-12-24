@@ -62,6 +62,15 @@ export class TextArea extends Widget {
     return Math.max(1, this.rect.w - 1);
   }
 
+  // What a viewport counts: the visual rows at the width the box has now.
+  get contentRows(): number {
+    return this.chunks(this.textWidth).length;
+  }
+
+  get scrollOffset(): number {
+    return this.offset;
+  }
+
   setText(text: string): void {
     this.text = text;
     const lines = this.rows();

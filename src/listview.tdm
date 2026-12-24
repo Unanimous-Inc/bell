@@ -29,6 +29,14 @@ export class ListView extends Widget {
     this.focusableFlag = true;
   }
 
+  get contentRows(): number {
+    return this.items.length;
+  }
+
+  get scrollOffset(): number {
+    return this.offset;
+  }
+
   measure(maxW: number, maxH: number): number[] {
     let widest = 0;
     for (const item of this.items) {

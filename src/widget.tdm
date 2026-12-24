@@ -29,6 +29,17 @@ export class Widget {
     return [0, 0];
   }
 
+  // What a Scroll needs to know about its child: how many rows of content the
+  // widget has, and which one it is drawing first. A widget that scrolls its
+  // own rows says so here; anything else has none.
+  get contentRows(): number {
+    return 0;
+  }
+
+  get scrollOffset(): number {
+    return 0;
+  }
+
   layout(rect: Rect): void {
     this.rect = inset(rect, this.margin);
     this.arrange();
