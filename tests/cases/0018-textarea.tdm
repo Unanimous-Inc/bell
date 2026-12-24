@@ -1,0 +1,120 @@
+// A text area: lines, soft wrap, and a cursor that walks the visual rows a long
+// paragraph was wrapped into.
+
+import { Buffer, Rect } from "../../src/buffer.tdm";
+import { Event } from "../../src/input.tdm";
+import { TextArea } from "../../src/textarea.tdm";
+
+fn key(area: TextArea, name: string): void {
+  area.handle(Event.makeKey(name, false, false, false));
+}
+
+fn typed(area: TextArea, text: string): void {
+  area.handle(Event.makeText(text, false, false));
+}
+
+// Typing, return, backspace, delete.
+const area = new TextArea("");
+area.layout(new Rect(0, 0, 10, 4));
+typed(area, "hello");
+assert(area.text === "hello", "typing lands in the text, got " + area.text);
+key(area, "return");
+typed(area, "world");
+assert(area.text === "hello\nworld", "return starts a new line, got " + area.text);
+assert(area.row === 1 && area.col === 5, "the cursor is on the second line");
+key(area, "backspace");
+assert(area.text === "hello\nworl", "backspace removes one character, got " + area.text);
+key(area, "home");
+key(area, "backspace");
+assert(
+  area.text === "helloworl",
+  "backspace at the start of a line joins it to the one before, got " + area.text
+);
+assert(
+  area.row === 0 && area.col === 5,
+  "the cursor is where the join happened, got " + String(area.row) + "," + String(area.col)
+);
+
+// Wrapping: a row longer than the box becomes as many visual rows as it needs.
+const para = new TextArea("abcdefghijklmnopqrstuvwxyz");
+para.layout(new Rect(0, 0, 10, 2)); // nine columns of text plus the cursor column, two rows tall
+const chunks = para.chunks(para.textWidth);
+assert(para.textWidth === 9, "nine columns of text, got " + String(para.textWidth));
+assert(
+  chunks.length === 3,
+  "twenty-six characters at nine a row is three rows, got " + String(chunks.length)
+);
+assert(chunks[0].start === 0 && chunks[0].end === 9, "the first row holds nine characters");
+assert(chunks[1].start === 9 && chunks[1].end === 18, "the second row continues from the ninth");
+assert(chunks[2].start === 18 && chunks[2].end === 26, "the third row takes the rest");
+
+// Moving down walks the visual rows and keeps the column it had.
+para.row = 0;
+para.col = 3;
+para.moveDown();
+assert(
+  para.col === 12,
+  "down from column 3 lands on column 12 of the second visual row, got " + String(para.col)
+);
+para.moveDown();
+assert(para.col === 21, "and 21 on the third, got " + String(para.col));
+para.moveDown();
+assert(para.col === 26, "down on the last visual row goes to the end, got " + String(para.col));
+para.moveUp();
+assert(
+  para.col === 17,
+  "up keeps the screen column: eight along the second visual row, got " + String(para.col)
+);
+
+// The viewport follows the cursor: on a two-row box the cursor on the third
+// visual row scrolls the offset so that row is the last one shown, and the
+// cursor on the first scrolls it back.
+assert(para.offset === 1, "the offset kept the cursor in the box, got " + String(para.offset));
+para.row = 0;
+para.col = 0;
+para.home();
+assert(para.offset === 0, "home scrolls back to the top, got " + String(para.offset));
+
+// A resize keeps the cursor visible: the same cursor, a shorter box, a larger
+// offset.
+const resized = new TextArea("a\nb\nc\nd\ne\nf");
+resized.layout(new Rect(0, 0, 10, 4));
+resized.row = 5;
+resized.col = 1;
+resized.ensureVisible();
+assert(
+  resized.offset === 2,
+  "the last row of six in a four-row box puts row 2 at the top, got " + String(resized.offset)
+);
+resized.layout(new Rect(0, 0, 10, 2));
+resized.ensureVisible();
+assert(resized.offset === 4, "half the box, the offset makes room, got " + String(resized.offset));
+assert(resized.row === 5 && resized.col === 1, "the resize did not move the cursor");
+
+// And the render shows the cursor's own row, not the first of the text.
+const buf = new Buffer(10, 2);
+resized.focusedFlag = true;
+resized.render(buf);
+let shown = "";
+for (let y = 0; y < 2; y++) {
+  for (let x = 0; x < 10; x++) shown += buf.get(x, y);
+  shown += "|";
+}
+assert(
+  shown.includes("e") && shown.includes("f"),
+  "the two visible rows are the last two, got " + shown
+);
+
+// A typed paste with newlines splits into rows at the cursor.
+const pasted = new TextArea("x");
+pasted.layout(new Rect(0, 0, 20, 5));
+pasted.row = 0;
+pasted.col = 1;
+pasted.insert("one\ntwo\nthree");
+assert(pasted.text === "xone\ntwo\nthree", "a multi-line insert, got " + pasted.text);
+assert(
+  pasted.row === 2 && pasted.col === 5,
+  "the cursor ends after the last pasted line, got " + String(pasted.row) + "," + String(pasted.col)
+);
+
+println("0018-textarea ok");
