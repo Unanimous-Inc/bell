@@ -113,6 +113,13 @@ export fn TextField(props?: any): Element {
   return make("input", props, null);
 }
 
+// A complete single-line input: `value`, `placeholder`, `masked`, `cursor`,
+// `onChange`/`onchange`, `onSubmit`/`onsubmit`. The cursor stays visible while
+// editing and the field scrolls horizontally for long values.
+export fn TextInput(props?: any): Element {
+  return make("input", props, null);
+}
+
 // A multi-line editor with soft wrap.
 export fn Editor(props?: any): Element {
   return make("editor", props, null);
@@ -122,6 +129,13 @@ export fn Editor(props?: any): Element {
 // `onActivate` reports return or a click on the selected row.
 export fn List(props?: any): Element {
   return make("list", props, null);
+}
+
+// A keyed list: `keys` and `items` are parallel arrays, `selected` is a key,
+// and `onSelect`/`onActivate` report the chosen key. The viewport scrolls to
+// keep the selection visible, including after a reorder or filter.
+export fn KeyedList(props?: any): Element {
+  return make("keyedlist", props, null);
 }
 
 // A table: `columns`, `rows`, optional `widths`, selection and sort hooks.
