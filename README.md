@@ -282,6 +282,9 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **transient** — notification toasts with severities, auto-dismiss and Escape
   dismissal, beside an animated spinner/progress activity indicator.
 
+- **notes** — a keyed multi-select checklist (toggle and Shift-range) beside a
+  wrapping multi-line note editor.
+
 Eight programs that exercise the widgets and the low-level API directly:
 
 
@@ -293,6 +296,7 @@ tandem build examples/longlist/main.tdm     -o /tmp/long  && /tmp/long
 tandem build examples/commands/main.tdm     -o /tmp/cmds  && /tmp/cmds
 tandem build examples/signup/main.tdm       -o /tmp/signup && /tmp/signup
 tandem build examples/transient/main.tdm    -o /tmp/toast  && /tmp/toast
+tandem build examples/notes/main.tdm        -o /tmp/notes  && /tmp/notes
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
 tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
 tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files
