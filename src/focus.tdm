@@ -67,6 +67,14 @@ export class FocusRing {
     this.apply();
   }
 
+  // Drop the focus: no widget is focused and the next Tab starts at the top.
+  clear(): void {
+    this.index = -1;
+    for (const item of this.items) item.focusedFlag = false;
+    const changed = this.onChange;
+    if (changed !== null) changed(null);
+  }
+
   private apply(): void {
     for (let i = 0; i < this.items.length; i++) this.items[i].focusedFlag = i === this.index;
     const focused = this.current;
