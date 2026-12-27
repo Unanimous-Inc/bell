@@ -1,29 +1,34 @@
 # bell
 
 A terminal user interface for [Tandem](https://github.com/Unanimous-Inc/tandem):
-cells, a diffing writer, keyboard and pointer events, a constraint layout, a set
-of widgets, a focus ring, and a loop that draws when something changed.
+a declarative tree of elements and components on top of a cell grid, a diffing
+writer, keyboard and pointer events, a constraint layout, a set of widgets, a
+focus ring, and a loop that draws when something changed.
 
 A bicycle bell, because the bikes are tandem.
 
-**Docs status:** documents bell against Tandem 4.13.0, checked at `9ccd452`.
+**Docs status:** documents bell against Tandem 4.13, checked at this branch.
 
 ```tandem
-import { App, rgb, ATTR_BOLD } from "bell";
+import { createApp, Box, Column, Label, Button, useState } from "bell";
 
-const app = new App();
+fn App(): Element {
+  const [count, setCount] = useState(0);
+  return Box({ title: "bell", padding: 1 }, [
+    Label({ text: "hello from bell", bold: true }),
+    Button({ text: "+1", onClick: () => setCount(count + 1) }),
+    Label({ text: "count: " + String(count) }),
+  ]);
+}
 
-app.onFrame = (a: App): void => {
-  a.screen.buf.set(1, 1, "hello from bell", rgb(120, 200, 255), -1, ATTR_BOLD);
-};
-
-app.onKey = (a: App, event: any): boolean => {
-  if (event.name === "q") { a.quit(); return true; }
-  return false;
-};
-
-app.run();
+createApp(App, { mouse: true }).run();
 ```
+
+A program is a function that returns what the frame should look like. State is
+a hook, an event is a prop, a list is an array with keys, and the library
+compares the tree with the last one and updates only the widgets that changed.
+Under that, the low-level `App`, `Screen`, `Buffer`, layout and widget classes
+are still there and unchanged — see [Underneath](#underneath).
 
 bell is written in Tandem and depends on no C library: raw mode and the
 alternate screen come from the language's own `tui` host object, and every
@@ -31,6 +36,69 @@ escape sequence above that — cursor addressing, colour, mouse reporting,
 bracketed paste, focus, the Kitty keyboard protocol — is written by this
 package. Nothing is linked, nothing is vendored, and nothing is negotiated
 through a native dependency.
+
+## Components and elements
+
+There is no JSX in Tandem, so an element is a function call: props are an
+object literal and children are an array (or a single element). Element
+functions return data; the runtime turns them into widgets.
+
+| Element | What it is |
+|---|---|
+| `Box`, `Row`, `Column`, `Gap`, `Rule` | A framed box, a horizontal row, a vertical column, empty space and a horizontal rule. |
+| `Label` | Wrapped or clipped text with colour and attribute props. |
+| `Button` | A focusable button; return, space or a click calls `onClick`. |
+| `TextField`, `Editor` | A single-line field and a multi-line editor, controlled through `value` and `onChange`. |
+| `List`, `Grid`, `TabStrip` | Selectable list, table columns and rows, tabs. |
+| `Progress`, `Loader`, `Log`, `ScrollView` | A progress bar, a spinner frame, a scrolling log and a viewport. |
+| `Dialog` | A modal on the app's modal stack, opened by `open`. |
+| `Use` | The escape hatch: place a low-level `Widget` in a declarative tree. |
+
+Sizing follows the low-level layout: on a child of `Row`, `Column` or `Box`,
+`grow: true` (or `grow: 2`) becomes `flex`, `size: 3` becomes `fixed`, and
+nothing means `fit`. `fg`, `bg`, `bold`, `dim`, `italic`, `underline`,
+`reverse` and `strike` override the theme's style; `padding`, `gap`, `title`,
+`border`, `align` and `wrap` are props on the element that owns them. A
+`theme` option to `createApp` sets the theme for the whole tree.
+
+```tandem
+Box({ title: "files", padding: 1, grow: true }, [
+  Row({ gap: 1 }, [
+    Label({ text: "name", bold: true, grow: true }),
+    Label({ text: "size", bold: true, size: 8 }),
+  ]),
+  Rule({ label: "recent" }),
+  Column({ gap: 0, grow: true }, files.map(file =>
+    Label({ key: file, text: file })
+  )),
+]);
+```
+
+A component is a function from props to an element. A child component is
+wrapped in `component` so the runtime gives it its own hook frame:
+
+```tandem
+fn CounterBody(props: any): Element {
+  const [n, setN] = useState(props.start);
+  return Row({ gap: 1 }, [
+    Button({ text: "-", onClick: () => setN(n - 1) }),
+    Label({ text: String(n) }),
+    Button({ text: "+", onClick: () => setN(n + 1) }),
+  ]);
+}
+const Counter = component(CounterBody);
+
+fn App(): Element {
+  return Column({ gap: 1 }, [Counter({ start: 10 })]);
+}
+```
+
+Hooks are `useState`, `useEffect`, `useMemo`, `useRef` and `useApp`; they are
+called at the top level of a component body, in the same order every render.
+Calling a state setter re-renders the tree; `useEffect` runs after the commit,
+runs again when its deps change and cleans up before the next run and on
+unmount. `docs/declarative.md` is the full design note, including the keys and
+reconciliation rules.
 
 ## What a frame is
 
@@ -50,27 +118,46 @@ screen.buf.set(0, 0, "jello");   // was "hello"
 const bytes = screen.render();   // "\x1b[1;1H\x1b[0mj\x1b[?25l"
 ```
 
-## Events
+The declarative layer does not add a second buffer: a re-render updates the
+widgets that changed, and the frame still goes through this diff.
 
-A program gets one kind of thing from the loop: an `Event`. Keys carry their
-modifiers and their name; text is its own event, so a field that wants typing
-never has to know that `a` is also a key code; the pointer arrives with the cell
-it is over, the button that caused it, and whether it moved; a bracketed paste is
-one event however many reads it took; a resize and a focus change are events
-too.
+## Events as props
+
+Handlers are props on the element that owns the behaviour:
 
 ```tandem
-app.onKey = (a: App, event: Event): boolean => {
-  if (event.kind === EventKind.Text) { field.type(event.text); return true; }
-  if (event.name === "up" && event.ctrl) { page(-1); return true; }
-  return false;
-};
-
-app.onMouse = (a: App, event: Event): boolean => {
-  if (event.action === "wheel") { scroll(event.wheel); return true; }
-  return false;
-};
+Column({}, [
+  Button({ text: "save", onClick: () => save() }),
+  TextField({ value: name, onChange: (value: string) => setName(value) }),
+]);
 ```
+
+`onClick` is a left press inside the element's rectangle; the deepest element
+with a handler under the pointer wins. `onKey` receives keys and text that no
+focused widget consumed, bubbling from the focused element to its ancestors.
+`onChange`, `onSubmit`, `onSelect`, `onActivate`, `onSort`, `onScroll` and
+`onClose` are the widgets' own callbacks, lifted to props. A simple quit
+handler uses `useApp()`:
+
+```tandem
+fn App(): Element {
+  const app = useApp();
+  return Box({ title: "keys", onKey: (event: Event): boolean => {
+    if (event.kind === EventKind.Key && event.name === "q") { app.quit(); return true; }
+    return false;
+  } }, [
+    Label({ text: "q quits · tab walks the focus ring" }),
+    Button({ text: "ok", onClick: () => app.quit() }),
+  ]);
+}
+```
+
+Typing into a `TextField` still goes to the focused widget first, so a `q` in a
+field is a `q`; what the widget does not consume reaches the `onKey` props.
+`tab` and `shift-tab` walk the focus ring the runtime rebuilds from the tree
+after every commit. The low-level `Event` still carries the same fields:
+`name`, `text`, `ctrl`, `alt`, `shift`, `repeat`, `release`; `x`, `y`,
+`button`, `action`, `wheel`; `cols`, `rows`; `focused`; `raw`.
 
 The Kitty keyboard protocol is used when the terminal answers for it, which is
 how `ctrl-up`, `shift-enter` and a key's release become visible at all; on a
@@ -78,61 +165,102 @@ terminal without it, `alt-x` still arrives, as the escape byte the terminal
 sends. Sequences a program has no meaning for — a device-attribute answer, a
 mode report — are dropped rather than reported as keys.
 
+## Lists, keys and the diff
+
+Every re-render produces a fresh element tree. The runtime keeps an instance
+tree beside it and matches the new tree against the old: the same host tag or
+component function at the same place — by `key` when there is one, by position
+otherwise — reuses the old node and its widget. A widget is never reconstructed
+just because its props changed, so an `InputField` keeps its cursor, a `List`
+keeps its offset, and a `Grid` keeps its scroll position.
+
+```tandem
+Column({ gap: 1 }, files.map(file =>
+  Label({ key: file, text: file, bold: file === selected })
+));
+```
+
+Reordering or splicing a keyed list moves and drops nodes without recreating
+the ones that stayed; an unmounted component's effect cleanups run. Then
+`Screen.render()` writes only the cells that differ. `statsOf(app)` reports the
+instance-side counts (`created`, `updated`, `reused`, `removed`, `renders`,
+`effects`) for a program that wants to see its churn.
+
 ## Layout
 
 A program names what it wants in the units a person thinks in, and the library
-resolves it against the terminal:
+resolves it against the terminal. Declaratively that is `grow` and `size` on a
+parent's children; the low-level sizes are still `fixed(2)`, `flex(weight)` and
+`fit()`:
 
 ```tandem
-const column = new Stack(Axis.Column);
-column.add(header, fixed(1));      // exactly one row
-column.add(body, flex());          // whatever is left
-column.add(footer, fixed(1));
-column.layout(new Rect(0, 0, app.cols, app.rows));
-column.render(app.screen.buf);
+Column({ gap: 1, padding: 1 }, [
+  Label({ text: "header", size: 1 }),
+  Box({ title: "body", grow: true }, [Label({ text: "whatever is left" })]),
+  Label({ text: "footer", size: 1 }),
+]);
 ```
 
-`fixed(2)`, `flex(weight)` and `fit()` (the size a widget measured for itself)
-are the whole vocabulary, plus `gap`, `margin`, `padding` and alignment
-(`Start`, `Center`, `End`, `Stretch`). The parts always add up to the whole:
-space that does not divide evenly goes to the earlier parts, and a terminal too
-small for the layout produces zeroed rectangles rather than negative ones.
+`gap`, `padding`, `margin` and alignment (`Align.Start`, `Center`, `End`,
+`Stretch`) are props too. The parts always add up to the whole: space that does
+not divide evenly goes to the earlier parts, and a terminal too small for the
+layout produces zeroed rectangles rather than negative ones.
 
-## Widgets
+## Widgets underneath
+
+The declarative elements are thin wrappers over the low-level widgets, which
+remain public and can be mixed in through `Use({ widget })`:
 
 ```tandem
 const list = new ListView(["alpha.txt", "beta.txt", "gamma.log"]);
 const name = new InputField("", "type a name");
-const table = new Table(["name", "size", "kind"], rows);   // sorting is your callback
-const tabs = new Tabs(["Files", "Logs", "Settings"]);
-const log = new LogPane();                                  // follows the newest line
+const table = new Table(["name", "size", "kind"], rows);
+const scroll = new Scroll(table);
 ```
 
-`ListView` (selection and scroll that stay together), `InputField` (cursor,
-selection, editing keys, paste, masking), `TextArea` (many lines, soft wrap, a
-cursor that walks the visual rows a long paragraph was wrapped into), `Table`
-(columns, a header, sorting hooks), `Tabs`, `Spinner`, `ProgressBar`, `LogPane`,
-`Modal`, `Confirm`, `Toast`, on top of `Text`, `Panel`, `Stack`, `Spacer` and
-`Divider`. A `Theme` sets every widget's colours at once.
+`ListView`, `InputField`, `TextArea`, `Table`, `Tabs`, `Spinner`,
+`ProgressBar`, `LogPane`, `Scroll`, `Modal`, `Confirm`, `Toast`, `Text`,
+`Panel`, `Stack`, `Spacer`, `Divider`, `Scroll` and `Theme` are the same
+classes they were. A `Theme` sets every widget's colours at once; a modal can
+still be opened directly with `app.openModal()`, and `app.toast()` is the quick
+way to show a message.
 
-Wrapping a widget that scrolls in a `Scroll` gives it the shared scroll model:
-`contentRows` says how much there is, the viewport keeps the offset inside
-`0 .. contentRows - rows`, draws the scrollbar in one column of its own and
-moves on the wheel, the arrows, the page keys and home/end. a `ListView`, `Table` or
-`TextArea` placed inside it says how many rows it has and where it is drawing
-from (`contentRows`, `scrollOffset`), so the viewport needs no wiring:
+## Underneath
+
+The imperative layer is not hidden. `new App()` gives the loop directly:
+`app.onFrame` draws into `app.screen.buf`, `app.onKey` answers events,
+`app.setTimeout` / `app.setInterval` own timers, and `app.root` accepts a
+widget tree you laid out yourself. A declarative program can use all of it:
+`createApp` returns the same `App`, `useApp()` hands it to a component, and
+`Use` drops a widget you built by hand into the tree.
 
 ```tandem
-const scroll = new Scroll(table);   // reads the table's rows, draws its bar
-scroll.onScroll = (at: number): void => { table.offset = at; };   // optional
-```
+import { App, rgb, ATTR_BOLD } from "bell";
 
-A widget that is not one of those still scrolls: give the viewport its
-`contentRows` and hand it the offset in `onScroll`.
+const app = new App();
+app.onFrame = (a: App): void => {
+  a.screen.buf.set(1, 1, "hello from bell", rgb(120, 200, 255), -1, ATTR_BOLD);
+};
+app.onKey = (a: App, event: Event): boolean => {
+  if (event.name === "q") { a.quit(); return true; }
+  return false;
+};
+app.run();
+```
 
 ## Examples
 
-Eight example programs, each built and run the way a person would:
+A complete declarative program, built and run the way a person would:
+
+```sh
+tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
+```
+
+- **counter** — the smallest declarative program: `Box`, `Label`, `Button`,
+  `useState`, `onKey` and a theme.
+
+Eight programs that exercise the widgets and the low-level API directly:
+
 
 ```sh
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
@@ -213,6 +341,7 @@ landed.
 | 3 | layout: rows, columns, padding, margins, alignment, fixed and flexible sizing | landed |
 | 4 | widgets, focus ring and modal traps, timers, frame budget, shutdown | landed |
 | 5 | the example applications, their captures, frame timings, `docs/api.md` | landed |
+| 6 | the declarative authoring layer: element functions, components, hooks, keyed reconciliation over the same widgets | this branch |
 
 ## Use it
 
@@ -224,33 +353,33 @@ entry = "src/main.tdm"
 deps  = []
 ```
 
-A program that uses it names the package beside its own and imports from the
-entry module:
+A program that uses it names the package beside its own and imports by name:
 
 ```
 name  = "myapp"
 entry = "main.tdm"
-deps  = ["../bell"]
+deps  = ["bell"]
 ```
 
 ```tandem
-import { App, Buffer, Rect, rgb, ansi } from "bell";
+import { createApp, Box, Label } from "bell";
 ```
 
 Build and run it with the compiler:
 
 ```sh
-tandem run examples/cells/main.tdm         # or: tandem build examples/cells/main.tdm -o cells
+tandem run examples/counter/main.tdm      # or: tandem build examples/counter/main.tdm -o counter
 ```
 
 `q` or `ctrl-c` leaves.
 
 ## Requirements
 
-- Tandem 4.12 or newer, built from
+- Tandem 4.13 or newer, built from
   [Unanimous-Inc/tandem](https://github.com/Unanimous-Inc/tandem): `tui` is the
-  host object bell draws into. `TANDEM=/path/to/bin/tandem` tells the test
-  runner which compiler to use.
+  host object bell draws into, and bare package imports are how a program
+  names `bell`. `TANDEM=/path/to/bin/tandem` tells the test runner which
+  compiler to use.
 - A terminal. Without one, `Terminal.start()` answers `false`, every write is a
   no-op, and the application still renders into its buffer — which is how the
   cases run.
@@ -259,7 +388,7 @@ tandem run examples/cells/main.tdm         # or: tandem build examples/cells/mai
 
 ```sh
 ./tests/run.sh              # every case
-./tests/run.sh 0002         # the cases whose name starts with 0002
+./tests/run.sh 0022         # the cases whose name starts with 0022
 TANDEM=../tandem/bin/tandem ./tests/run.sh
 ```
 
@@ -296,6 +425,9 @@ python3 tools/render_png.py /tmp/frames.json --out-dir docs/frames --prefix cell
 - **Degrade, never refuse.** Colour, hyperlinks, mouse, paste, focus and the
   Kitty protocol are all capabilities the terminal either has or does not, and
   every one of them has an answer for "does not".
+- **Declarative on the outside, the same engine inside.** Elements are data and
+  the reconciler reuses widgets; the cell grid, the diff, the layout and the
+  event decoder are untouched underneath.
 
 ## Licence
 

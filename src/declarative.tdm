@@ -1,0 +1,913 @@
+// The declarative authoring layer: elements in, widgets out, only what changed
+// on screen.
+//
+// A component is an ordinary function that returns an Element. The runtime
+// keeps one Node per element occurrence: its widgets, its hook cells and its
+// children. A re-render produces a fresh element tree, the runtime matches it
+// against the node tree (by kind and key), updates the existing widgets and
+// lets the low-level Screen diff the cells. Nothing here replaces the cell
+// buffer or the tick loop.
+
+import { App } from "./app.tdm";
+import { Buffer, Rect } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Axis, Align, Edges, Size, fixed, flex, fit } from "./layout.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
+import { ListView } from "./listview.tdm";
+import { InputField } from "./inputfield.tdm";
+import { TextArea } from "./textarea.tdm";
+import { Table } from "./table.tdm";
+import { Tabs } from "./tabs.tdm";
+import { ProgressBar, Spinner } from "./progress.tdm";
+import { LogPane, LogLine } from "./logpane.tdm";
+import { Scroll } from "./scroll.tdm";
+import { Modal, leavesOf } from "./overlay.tdm";
+import { Element, normalizeChildren, styleFrom } from "./element.tdm";
+import { ButtonWidget } from "./button.tdm";
+
+// ---- values the runtime keeps ------------------------------------------
+
+class HookCell {
+  kind: string = "";
+  value: any = null;
+  effect: fn | null = null;
+  cleanup: fn | null = null;
+  deps: any[] | null = null;
+  initialized: boolean = false;
+  pending: boolean = false;
+  owner: Node | null = null;
+  runtime: Runtime | null = null;
+}
+
+class Node {
+  tag: string = "";
+  body: fn | null = null;
+  key: string = "";
+  props: any = {};
+  element: Element | null = null;
+  children: Node[] = [];
+  widget: Widget | null = null;
+  stack: Stack | null = null;
+  modal: Modal | null = null;
+  open: boolean = false;
+  hooks: HookCell[] = [];
+  dirty: boolean = false;
+  alive: boolean = true;
+  lines: string[] | null = null;
+}
+
+// The hook a component body is calling right now. A renderer is synchronous,
+// so one current node and one cursor are enough; nothing crosses a thread.
+let activeRuntime: Runtime | null = null;
+let activeNode: Node | null = null;
+let hookCursor: number = 0;
+const runtimes: Runtime[] = [];
+
+class Runtime {
+  app: App;
+  rootFn: fn;
+  rootNode: Node;
+  realRoot: Widget | null = null;
+  needsRender: boolean = true;
+  rendering: boolean = false;
+  deferred: boolean = false;
+  scheduled: boolean = false;
+  stats: any = { created: 0, updated: 0, reused: 0, removed: 0, renders: 0, effects: 0 };
+  effectQueue: HookCell[] = [];
+
+  constructor(app: App, rootFn: fn) {
+    this.app = app;
+    this.rootFn = rootFn;
+    this.rootNode = new Node();
+    this.rootNode.tag = "component";
+    this.rootNode.body = rootFn;
+    this.rootNode.props = {};
+    this.rootNode.alive = true;
+    this.rootNode.hooks = [];
+  }
+
+  markDirty(node: Node): void {
+    node.dirty = true;
+    this.needsRender = true;
+    if (this.rendering) {
+      this.deferred = true;
+      return;
+    }
+    this.app.requestFrame();
+  }
+
+  // The tree is reconciled at the start of a frame, after the loop has already
+  // cleared and laid out nothing: the root widget's layout drives it.
+  renderTree(): void {
+    if (!this.needsRender && this.realRoot !== null) return;
+    this.needsRender = false;
+    this.rendering = true;
+    this.effectQueue = [];
+    const oldRoot = this.rootNode;
+    const props: any = {};
+    const result: any = this.invoke(oldRoot, props);
+    if (!(result is Element)) throw "a component must return an Element";
+    const el = result as Element;
+    let oldChild: Node | null = null;
+    if (oldRoot.children.length > 0) oldChild = oldRoot.children[0];
+    const child = this.reconcile(oldChild, el);
+    oldRoot.children = [child];
+    oldRoot.widget = child.widget;
+    oldRoot.dirty = false;
+    this.realRoot = child.widget;
+    this.stats.renders = this.stats.renders + 1;
+    this.flushEffects();
+    this.rendering = false;
+    if (this.realRoot !== null) this.app.focus.set(leavesOf(this.realRoot));
+    if (this.deferred) {
+      this.deferred = false;
+      this.scheduleFrame();
+    }
+  }
+
+  private scheduleFrame(): void {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    this.app.setTimeout(
+      () => {
+        this.scheduled = false;
+        this.app.requestFrame();
+      },
+      0
+    );
+  }
+
+  private invoke(node: Node, props: any): any {
+    const prevNode = activeNode;
+    const prevRuntime = activeRuntime;
+    const prevCursor = hookCursor;
+    activeNode = node;
+    activeRuntime = this;
+    hookCursor = 0;
+    let out: any = null;
+    try {
+      const body = node.body as fn;
+      out = body(props);
+    } finally {
+      activeNode = prevNode;
+      activeRuntime = prevRuntime;
+      hookCursor = prevCursor;
+    }
+    return out;
+  }
+
+  private reconcile(old: Node | null, el: Element): Node {
+    if (el.tag === "component") return this.reconcileComponent(old, el);
+    let reuse = false;
+    if (old !== null) {
+      if (old.alive && old.tag === el.tag && old.key === el.key) reuse = true;
+    }
+    if (reuse) {
+      const kept = old as Node;
+      const changed = !sameProps(kept.props, el.props);
+      kept.props = el.props;
+      kept.element = el;
+      if (changed) this.stats.updated = this.stats.updated + 1;
+      else this.stats.reused = this.stats.reused + 1;
+      this.applyHost(kept, el);
+      return kept;
+    }
+    if (old !== null) this.unmount(old);
+    const node = new Node();
+    node.tag = el.tag;
+    node.key = el.key;
+    node.props = el.props;
+    node.element = el;
+    node.alive = true;
+    this.stats.created = this.stats.created + 1;
+    this.createHost(node, el);
+    this.applyHost(node, el);
+    return node;
+  }
+
+  private reconcileComponent(old: Node | null, el: Element): Node {
+    let node: Node;
+    if (old !== null && old.tag === "component" && old.body === el.body && old.key === el.key && old.alive) {
+      node = old;
+      node.props = el.props;
+      node.element = el;
+    } else {
+      if (old !== null) this.unmount(old);
+      node = new Node();
+      node.tag = "component";
+      node.body = el.body;
+      node.key = el.key;
+      node.props = el.props;
+      node.element = el;
+      node.alive = true;
+    }
+    const props: any = { ...node.props };
+    props.children = el.children;
+    const result: any = this.invoke(node, props);
+    if (!(result is Element)) throw "a component must return an Element";
+    const childEl = result as Element;
+    let oldChild: Node | null = null;
+    if (node.children.length > 0) oldChild = node.children[0];
+    const child = this.reconcile(oldChild, childEl);
+    node.children = [child];
+    node.widget = child.widget;
+    node.dirty = false;
+    this.stats.renders = this.stats.renders + 1;
+    return node;
+  }
+
+  private unmount(node: Node): void {
+    if (!node.alive) return;
+    node.alive = false;
+    this.stats.removed = this.stats.removed + 1;
+    for (const cell of node.hooks) {
+      if (cell.kind === "effect" && cell.cleanup !== null) {
+        const cleanup = cell.cleanup;
+        cell.cleanup = null;
+        cleanup();
+      }
+    }
+    if (node.tag === "dialog" && node.modal !== null) this.removeModal(node.modal);
+    for (const child of node.children) this.unmount(child);
+  }
+
+  private createHost(node: Node, el: Element): void {
+    const tag = el.tag;
+    if (tag === "box") {
+      const stack = new Stack(Axis.Column);
+      node.stack = stack;
+      node.widget = new Panel(stack);
+      return;
+    }
+    if (tag === "row") {
+      node.widget = new Stack(Axis.Row);
+      node.stack = node.widget as Stack;
+      return;
+    }
+    if (tag === "column") {
+      node.widget = new Stack(Axis.Column);
+      node.stack = node.widget as Stack;
+      return;
+    }
+    if (tag === "label") {
+      node.widget = new Text("");
+      return;
+    }
+    if (tag === "rule") {
+      node.widget = new Divider();
+      return;
+    }
+    if (tag === "gap") {
+      node.widget = new Spacer();
+      return;
+    }
+    if (tag === "button") {
+      node.widget = new ButtonWidget("");
+      return;
+    }
+    if (tag === "input") {
+      node.widget = new InputField();
+      return;
+    }
+    if (tag === "editor") {
+      node.widget = new TextArea("");
+      return;
+    }
+    if (tag === "list") {
+      node.widget = new ListView();
+      return;
+    }
+    if (tag === "grid") {
+      node.widget = new Table();
+      return;
+    }
+    if (tag === "tabs") {
+      node.widget = new Tabs();
+      return;
+    }
+    if (tag === "progress") {
+      node.widget = new ProgressBar();
+      return;
+    }
+    if (tag === "spinner") {
+      node.widget = new Spinner();
+      return;
+    }
+    if (tag === "log") {
+      node.widget = new LogPane();
+      return;
+    }
+    if (tag === "scroll") {
+      node.widget = new Scroll();
+      return;
+    }
+    if (tag === "dialog") {
+      node.modal = new Modal();
+      node.stack = new Stack(Axis.Column);
+      node.widget = null;
+      return;
+    }
+    if (tag === "use") {
+      const w = el.props.widget;
+      node.widget = w !== undefined && w !== null ? w as Widget : new Spacer();
+      return;
+    }
+    throw "unknown element tag: " + tag;
+  }
+
+  private applyHost(node: Node, el: Element): void {
+    const tag = el.tag;
+    const p = el.props;
+    const theme = this.app.theme;
+
+    if (tag === "box") {
+      const panel = node.widget as Panel;
+      const stack = node.stack as Stack;
+      panel.border = p.border !== false;
+      panel.title = str(p.title, "");
+      const pad = p.padding !== undefined ? intOf(p.padding, 0) : 0;
+      const padX = p.padX !== undefined ? intOf(p.padX, pad) : pad;
+      const padY = p.padY !== undefined ? intOf(p.padY, pad) : pad;
+      panel.padded = new Edges(padY, padX, padY, padX);
+      panel.borderStyle = p.borderColor !== undefined ? Style.make(p.borderColor as number, COLOR_DEFAULT) : theme.border;
+      if (p.fg !== undefined || p.bg !== undefined) panel.fillStyle = styleFrom(p, new Style());
+      else if (p.fill === true) panel.fillStyle = theme.text.withBg(theme.surface);
+      else panel.fillStyle = null;
+      stack.gap = intOf(p.gap, 0);
+      stack.align = p.align !== undefined ? p.align as Align : Align.Stretch;
+      this.reconcileChildren(node, el.children);
+      return;
+    }
+    if (tag === "row" || tag === "column") {
+      const stack = node.widget as Stack;
+      stack.align = p.align !== undefined ? p.align as Align : Align.Stretch;
+      this.reconcileChildren(node, el.children);
+      return;
+    }
+    if (tag === "label") {
+      const text = node.widget as Text;
+      text.text = str(p.text, "");
+      text.wrap = p.wrap === false ? false : true;
+      text.align = p.align !== undefined ? p.align as Align : Align.Start;
+      text.style = styleFrom(p, theme.text);
+      return;
+    }
+    if (tag === "rule") {
+      const rule = node.widget as Divider;
+      rule.label = str(p.label, "");
+      rule.character = str(p.character, "─");
+      rule.style = styleFrom(p, theme.border);
+      return;
+    }
+    if (tag === "gap") {
+      return;
+    }
+    if (tag === "button") {
+      const button = node.widget as ButtonWidget;
+      const text = p.text !== undefined ? str(p.text, "") : str(p.label, "");
+      button.label = text;
+      button.disabled = p.disabled === true;
+      button.theme = theme;
+      button.onClick = p.onClick !== undefined && p.onClick !== null ? (p.onClick as fn) : null;
+      button.custom = styleFrom(p, theme.accent);
+      return;
+    }
+    if (tag === "input") {
+      const field = node.widget as InputField;
+      field.theme = theme;
+      field.placeholder = str(p.placeholder, "");
+      field.masked = p.masked === true;
+      if (p.value !== undefined) {
+        const value = str(p.value, "");
+        if (field.value !== value) {
+          field.value = value;
+          if (field.cursor > value.length) field.cursor = value.length;
+          if (field.anchor > value.length) field.anchor = value.length;
+        }
+      }
+      field.onChange = p.onChange !== undefined && p.onChange !== null ? (p.onChange as fn) : null;
+      field.onSubmit = p.onSubmit !== undefined && p.onSubmit !== null ? (p.onSubmit as fn) : null;
+      return;
+    }
+    if (tag === "editor") {
+      const editor = node.widget as TextArea;
+      editor.theme = theme;
+      editor.wrap = p.wrap === false ? false : true;
+      let value: string | null = null;
+      if (p.value !== undefined) value = str(p.value, "");
+      else if (p.text !== undefined) value = str(p.text, "");
+      if (value !== null && editor.text !== (value as string)) editor.setText(value as string);
+      editor.onChange = p.onChange !== undefined && p.onChange !== null ? (p.onChange as fn) : null;
+      return;
+    }
+    if (tag === "list") {
+      const list = node.widget as ListView;
+      list.theme = theme;
+      if (p.items !== undefined) list.items = p.items as string[];
+      if (p.selected !== undefined) {
+        const selected = intOf(p.selected, 0);
+        if (list.selected !== selected) {
+          list.selected = selected;
+          list.scrollIntoView();
+        }
+      }
+      list.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      list.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
+      return;
+    }
+    if (tag === "grid") {
+      const table = node.widget as Table;
+      table.theme = theme;
+      if (p.columns !== undefined) table.columns = p.columns as string[];
+      if (p.rows !== undefined) table.rows = p.rows as string[][];
+      if (p.widths !== undefined) {
+        table.widths = p.widths as number[];
+      } else if (table.widths.length !== table.columns.length) {
+        const widths: number[] = [];
+        for (let i = 0; i < table.columns.length; i++) widths.push(0);
+        table.widths = widths;
+      }
+      if (p.selected !== undefined) {
+        const selected = intOf(p.selected, 0);
+        if (table.selected !== selected) {
+          table.selected = selected;
+          table.scrollIntoView();
+        }
+      }
+      if (p.sortColumn !== undefined) table.sortColumn = intOf(p.sortColumn, -1);
+      if (p.ascending !== undefined) table.ascending = p.ascending === true;
+      table.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      table.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
+      table.onSort = p.onSort !== undefined && p.onSort !== null ? (p.onSort as fn) : null;
+      return;
+    }
+    if (tag === "tabs") {
+      const tabs = node.widget as Tabs;
+      tabs.theme = theme;
+      if (p.labels !== undefined) tabs.labels = p.labels as string[];
+      if (p.active !== undefined) tabs.active = intOf(p.active, 0);
+      tabs.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      return;
+    }
+    if (tag === "progress") {
+      const bar = node.widget as ProgressBar;
+      bar.theme = theme;
+      bar.value = numOf(p.value, 0);
+      bar.label = str(p.label, "");
+      bar.showPercent = p.showPercent === false ? false : true;
+      return;
+    }
+    if (tag === "spinner") {
+      const spinner = node.widget as Spinner;
+      spinner.theme = theme;
+      spinner.label = str(p.label, "");
+      if (p.frame !== undefined) spinner.frame = intOf(p.frame, 0);
+      return;
+    }
+    if (tag === "log") {
+      const log = node.widget as LogPane;
+      log.theme = theme;
+      log.limit = p.limit !== undefined ? intOf(p.limit, 1000) : log.limit;
+      log.title = str(p.title, "");
+      log.follow = p.follow === false ? false : true;
+      if (p.lines !== undefined) {
+        const lines = p.lines as string[];
+        if (node.lines === null || !sameArray(node.lines as any[], lines as any[])) {
+          node.lines = lines.slice();
+          const made: LogLine[] = [];
+          for (const line of lines) made.push(new LogLine(line, theme.text));
+          log.lines = made;
+          if (log.follow) log.toBottom();
+        }
+      }
+      return;
+    }
+    if (tag === "scroll") {
+      const scroll = node.widget as Scroll;
+      scroll.theme = theme;
+      if (p.contentRows !== undefined) scroll.contentRows = intOf(p.contentRows, 0);
+      if (p.offset !== undefined) scroll.offset = intOf(p.offset, 0);
+      scroll.bar = p.bar === false ? false : true;
+      scroll.onScroll = p.onScroll !== undefined && p.onScroll !== null ? (p.onScroll as fn) : null;
+      const childEls = el.children;
+      const oldChild: Node | null = node.children.length > 0 ? node.children[0] : null;
+      if (childEls.length > 0) {
+        const child = this.reconcile(oldChild, childEls[0]);
+        node.children = [child];
+        scroll.child = child.widget;
+      } else {
+        if (oldChild !== null) this.unmount(oldChild);
+        node.children = [];
+        scroll.child = null;
+      }
+      return;
+    }
+    if (tag === "dialog") {
+      const modal = node.modal as Modal;
+      modal.theme = theme;
+      modal.title = str(p.title, "");
+      if (p.width !== undefined) modal.wantedWidth = intOf(p.width, 50);
+      if (p.height !== undefined) modal.wantedHeight = intOf(p.height, 9);
+      const stack = node.stack as Stack;
+      stack.gap = intOf(p.gap, 0);
+      this.reconcileChildren(node, el.children);
+      modal.body = stack;
+      modal.onClose = (): void => {
+        this.closeDialog(node);
+        const cb = node.props.onClose;
+        if (cb !== undefined && cb !== null) (cb as fn)();
+      };
+      if (p.open === true) {
+        if (!node.open) {
+          node.open = true;
+          this.app.openModal(modal);
+        } else if (!this.hasModal(modal)) {
+          this.app.openModal(modal);
+        }
+      } else if (node.open) {
+        node.open = false;
+        this.removeModal(modal);
+      }
+      return;
+    }
+    if (tag === "use") {
+      if (p.widget !== undefined && p.widget !== null) node.widget = p.widget as Widget;
+      return;
+    }
+  }
+
+  private reconcileChildren(node: Node, elements: Element[]): void {
+    const oldKids = node.children;
+    const used: boolean[] = [];
+    for (let i = 0; i < oldKids.length; i++) used.push(false);
+    const newKids: Node[] = [];
+    const widgets: Widget[] = [];
+    const sizes: Size[] = [];
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      let match = -1;
+      if (el.key !== "") {
+        for (let j = 0; j < oldKids.length; j++) {
+          if (!used[j] && oldKids[j].key === el.key && sameKind(oldKids[j], el)) {
+            match = j;
+            break;
+          }
+        }
+      } else if (i < oldKids.length && !used[i] && oldKids[i].key === "" && sameKind(oldKids[i], el)) {
+        match = i;
+      }
+      let child: Node;
+      if (match >= 0) {
+        used[match] = true;
+        child = this.reconcile(oldKids[match], el);
+      } else {
+        child = this.reconcile(null, el);
+      }
+      newKids.push(child);
+      if (child.widget !== null) {
+        widgets.push(child.widget as Widget);
+        sizes.push(sizeFor(el.props));
+      }
+    }
+    for (let j = 0; j < oldKids.length; j++) {
+      if (!used[j]) this.unmount(oldKids[j]);
+    }
+    node.children = newKids;
+    let target: Stack | null = node.stack;
+    if (target !== null) {
+      const s = target as Stack;
+      s.children = widgets;
+      s.sizes = sizes;
+    }
+  }
+
+  private hasModal(modal: Modal): boolean {
+    for (const open of this.app.modals) {
+      if (open === modal) return true;
+    }
+    return false;
+  }
+
+  private closeDialog(node: Node): void {
+    if (node.modal !== null) this.removeModal(node.modal);
+    node.open = false;
+  }
+
+  private removeModal(modal: Modal): void {
+    const kept: Modal[] = [];
+    for (const open of this.app.modals) {
+      if (open !== modal) kept.push(open);
+    }
+    if (kept.length !== this.app.modals.length) {
+      this.app.modals = kept;
+      this.app.requestFrame();
+    }
+  }
+
+  private flushEffects(): void {
+    const queue = this.effectQueue;
+    this.effectQueue = [];
+    for (const cell of queue) {
+      const owner = cell.owner;
+      if (owner === null || !owner.alive) continue;
+      if (cell.cleanup !== null) {
+        const cleanup = cell.cleanup;
+        cell.cleanup = null;
+        cleanup();
+      }
+      cell.pending = false;
+      const effect = cell.effect;
+      if (effect !== null) {
+        this.stats.effects = this.stats.effects + 1;
+        const result: any = effect();
+        if (result !== null && result !== undefined) cell.cleanup = result as fn;
+      }
+    }
+  }
+
+  // ---- events ---------------------------------------------------------
+
+  handleEvent(event: Event): boolean {
+    if (event.kind !== EventKind.Mouse) return false;
+    if (event.action === "press" && event.button === 0) {
+      return this.fireClick(this.rootNode, event.x, event.y);
+    }
+    return false;
+  }
+
+  private fireClick(node: Node, x: number, y: number): boolean {
+    if (node.tag === "dialog" && !node.open) return false;
+    for (const child of node.children) {
+      if (this.fireClick(child, x, y)) return true;
+    }
+    const w = node.widget;
+    if (w !== null && w.contains(x, y)) {
+      const cb = node.props.onClick;
+      if (cb !== undefined && cb !== null) {
+        (cb as fn)();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  handleKey(event: Event): boolean {
+    const path: Node[] = [];
+    const focused = this.app.focus.current;
+    if (focused !== null) this.pathTo(this.rootNode, focused, path);
+    if (path.length === 0) {
+      path.push(this.rootNode);
+      if (this.rootNode.children.length > 0) path.push(this.rootNode.children[0]);
+    }
+    for (let i = path.length - 1; i >= 0; i--) {
+      const cb = path[i].props.onKey;
+      if (cb !== undefined && cb !== null) {
+        const consumed: any = (cb as fn)(event);
+        if (consumed === true) return true;
+      }
+    }
+    return false;
+  }
+
+  private pathTo(node: Node, widget: Widget, path: Node[]): boolean {
+    if (!node.alive) return false;
+    path.push(node);
+    if (node.widget === widget) return true;
+    for (const child of node.children) {
+      if (this.pathTo(child, widget, path)) return true;
+    }
+    path.pop();
+    return false;
+  }
+
+  handleMouse(event: Event): boolean {
+    return this.fireMouse(this.rootNode, event);
+  }
+
+  private fireMouse(node: Node, event: Event): boolean {
+    if (node.tag === "dialog" && !node.open) return false;
+    for (const child of node.children) {
+      if (this.fireMouse(child, event)) return true;
+    }
+    const w = node.widget;
+    if (w !== null && w.contains(event.x, event.y)) {
+      const cb = node.props.onMouse;
+      if (cb !== undefined && cb !== null) {
+        const consumed: any = (cb as fn)(event);
+        return consumed === true;
+      }
+    }
+    return false;
+  }
+}
+
+// ---- the root widget ----------------------------------------------------
+
+class RuntimeRoot extends Widget {
+  runtime: Runtime;
+
+  constructor(runtime: Runtime) {
+    super();
+    this.runtime = runtime;
+  }
+
+  layout(rect: Rect): void {
+    this.rect = rect;
+    this.runtime.renderTree();
+    const inner = this.runtime.realRoot;
+    if (inner !== null) inner.layout(rect);
+  }
+
+  render(buf: Buffer): void {
+    const inner = this.runtime.realRoot;
+    if (inner !== null) inner.render(buf);
+  }
+
+  handle(event: Event): boolean {
+    const inner = this.runtime.realRoot;
+    if (inner !== null) return inner.handle(event);
+    return false;
+  }
+}
+
+// ---- hooks --------------------------------------------------------------
+
+fn nextHook(kind: string): HookCell {
+  if (activeNode === null) throw "a hook was called outside a component render";
+  const node = activeNode as Node;
+  const index = hookCursor;
+  hookCursor++;
+  if (index < node.hooks.length) {
+    const existing = node.hooks[index];
+    if (existing.kind !== kind) {
+      throw "a hook changed its position: " + existing.kind + " became " + kind + " in the same component";
+    }
+    return existing;
+  }
+  const cell = new HookCell();
+  cell.kind = kind;
+  cell.owner = node;
+  cell.runtime = activeRuntime;
+  node.hooks.push(cell);
+  return cell;
+}
+
+export fn useState<T>(initial: T): [T, (value: T) => void] {
+  const cell = nextHook("state");
+  if (!cell.initialized) {
+    cell.value = initial;
+    cell.initialized = true;
+  }
+  const runtime = cell.runtime as Runtime;
+  const owner = cell.owner as Node;
+  const setter = (next: T): void => {
+    if (next === (cell.value as T)) return;
+    cell.value = next;
+    runtime.markDirty(owner);
+  };
+  return [cell.value as T, setter];
+}
+
+export fn useEffect(effect: fn, deps?: any[]): void {
+  const cell = nextHook("effect");
+  const hasDeps = deps !== undefined;
+  const nextDeps = hasDeps ? (deps as any[]).slice() : null;
+  let changed = !cell.initialized;
+  if (!changed) {
+    if (!hasDeps || cell.deps === null) changed = true;
+    else if (!sameArray(cell.deps, nextDeps as any[])) changed = true;
+  }
+  cell.effect = effect;
+  cell.deps = nextDeps;
+  cell.initialized = true;
+  if (changed) {
+    cell.pending = true;
+    const runtime = cell.runtime as Runtime;
+    runtime.effectQueue.push(cell);
+  } else {
+    cell.pending = false;
+  }
+}
+
+export fn useMemo<T>(compute: () => T, deps: any[]): T {
+  const cell = nextHook("memo");
+  const next = deps.slice();
+  if (!cell.initialized || cell.deps === null || !sameArray(cell.deps, next)) {
+    cell.value = compute();
+    cell.deps = next;
+    cell.initialized = true;
+  }
+  return cell.value as T;
+}
+
+export fn useRef(initial: any): any {
+  const cell = nextHook("ref");
+  if (!cell.initialized) {
+    cell.value = { current: initial };
+    cell.initialized = true;
+  }
+  return cell.value;
+}
+
+export fn useApp(): App {
+  if (activeRuntime === null) throw "useApp was called outside a component render";
+  return (activeRuntime as Runtime).app;
+}
+
+// Wraps a component body so calling the result builds an element instead of
+// running the body; the runtime invokes it in its own hook frame.
+export fn component(body: fn): fn {
+  return (props?: any, children?: any): Element => {
+    return new Element("component", props ?? {}, normalizeChildren(children), body);
+  };
+}
+
+// ---- the entry point ----------------------------------------------------
+
+export fn createApp(root: fn, options?: any): App {
+  const opts: any = options ?? {};
+  const app = new App(opts);
+  if (opts.theme !== undefined) app.theme = opts.theme as Theme;
+  const runtime = new Runtime(app, root);
+  runtimes.push(runtime);
+  app.root = new RuntimeRoot(runtime);
+  app.onEvent = (a: App, event: Event): boolean => runtime.handleEvent(event);
+  app.onKey = (a: App, event: Event): boolean => runtime.handleKey(event);
+  app.onMouse = (a: App, event: Event): boolean => runtime.handleMouse(event);
+  app.onResize = (a: App, cols: number, rows: number): void => {
+    runtime.needsRender = true;
+    a.requestFrame();
+  };
+  runtime.needsRender = true;
+  app.requestFrame();
+  return app;
+}
+
+export fn statsOf(app: App): any {
+  for (const runtime of runtimes) {
+    if (runtime.app === app) return runtime.stats;
+  }
+  return { created: 0, updated: 0, reused: 0, removed: 0, renders: 0, effects: 0 };
+}
+
+// ---- small value helpers ------------------------------------------------
+
+fn sameKind(node: Node, el: Element): boolean {
+  if (el.tag === "component") return node.tag === "component" && node.body === el.body;
+  return node.tag === el.tag;
+}
+
+fn sizeFor(props: any): Size {
+  const grow = props.grow;
+  if (grow === true) return flex(1);
+  if (grow !== undefined && grow !== false && grow !== null) {
+    const weight = intOf(grow, 1);
+    if (weight > 0) return flex(weight);
+  }
+  if (props.size !== undefined && props.size !== null) return fixed(Math.max(0, intOf(props.size, 0)));
+  return fit();
+}
+
+fn sameProps(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || a === undefined || b === undefined) return false;
+  for (const key in a) {
+    if (!sameValue(a[key], b[key])) return false;
+  }
+  for (const key in b) {
+    if (!(key in a)) return false;
+  }
+  return true;
+}
+
+fn sameValue(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return sameArray(a as any[], b as any[]);
+  return false;
+}
+
+fn sameArray(a: any[], b: any[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!sameValue(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+fn str(value: any, fallback: string): string {
+  if (value === undefined || value === null) return fallback;
+  return String(value);
+}
+
+fn numOf(value: any, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  return value as number;
+}
+
+fn intOf(value: any, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  return Math.floor(value as number);
+}
+

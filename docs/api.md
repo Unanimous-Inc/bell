@@ -7,6 +7,35 @@ and this document is the record: if a call is not here, it is not public.
 import { … } from "bell";
 ```
 
+## Declarative layer (`src/element.tdm`, `src/declarative.tdm`)
+
+A component is a function from props to an `Element`. `createApp(root, options?)`
+returns the ordinary `App` and runs the root component; pass `theme` in
+`options` to theme the whole tree. `component(body)` wraps a child component so
+it gets its own hook frame.
+
+| Call | What it does |
+|---|---|
+| `Box`, `Row`, `Column` | `(props?, children?)` → a framed box, a row and a column. Children may be an element, an array, or arrays with nullish gaps. `grow`, `size`, `padding`, `gap`, `title`, `border`, `align`, `wrap`, colour and attribute props. |
+| `Label`, `Rule`, `Gap` | Text, a horizontal rule (optional `label`), empty space. |
+| `Button` | Focusable; `text`, `onClick`, `disabled`. Return or space activates it. |
+| `TextField`, `Editor` | Controlled input: `value`, `placeholder`, `masked`, `wrap`, `onChange`, `onSubmit`. |
+| `List`, `Grid`, `TabStrip` | `items`/`selected`/`onSelect`/`onActivate`, `columns`/`rows`/`widths`/`onSort`, `labels`/`active`/`onSelect`. |
+| `Progress`, `Loader`, `Log`, `ScrollView` | `value`/`label`, `label`/`frame`, `lines`/`limit`, `contentRows`/`offset`/`onScroll`. |
+| `Dialog` | `open`, `title`, `width`, `height`, `onClose`, children on the app's modal stack. |
+| `Use` | `widget` — put a low-level `Widget` in the tree. |
+| `useState(initial)` | `[value, setValue]`; re-renders on a new value. |
+| `useEffect(effect, deps?)` | Runs after the commit; deps control reruns; a returned function is the cleanup. |
+| `useMemo(compute, deps)` | Cached value until a dep changes. |
+| `useRef(initial)` | `{ current }`, survives renders without causing one. |
+| `useApp()` | The low-level `App` behind the tree. |
+| `statsOf(app)` | `{ created, updated, reused, removed, renders, effects }` for tests and diagnostics. |
+
+Event props: `onClick`, `onKey(event)`, `onMouse(event)`, `onChange(value)`,
+`onSubmit(value)`, `onSelect(index)`, `onActivate(index)`, `onSort(column,
+ascending)`, `onScroll(offset)`, `onClose()`. See `docs/declarative.md` for the
+reconciliation and key rules.
+
 ## `App` — the loop (`src/app.tdm`)
 
 | Member | Type | What it does |

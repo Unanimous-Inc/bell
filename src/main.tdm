@@ -4,17 +4,20 @@
 // and hyperlink, a diffing writer, an input decoder, a constraint layout, a set
 // of widgets, a focus ring, and a loop that draws when something changed.
 //
-//     import { App, Buffer, Rect, rgb, ansi } from "bell";
+//     import { createApp, Box, Label, useState } from "bell";
 //
-//     const app = new App({ mouse: true });
-//     app.onFrame = (a: App): void => {
-//       a.screen.buf.set(1, 1, "hello from bell", rgb(120, 200, 255), rgb(20, 20, 30));
-//     };
-//     app.onKey = (a: App, ev: any): boolean => {
-//       if (ev.name === "q") { a.quit(); return true; }
-//       return false;
-//     };
-//     app.run();
+//     fn App(): Element {
+//       const [count, setCount] = useState(0);
+//       return Box({ title: "bell", padding: 1 }, [
+//         Label({ text: "count: " + String(count) }),
+//         Button({ text: "+1", onClick: () => setCount(count + 1) }),
+//       ]);
+//     }
+//
+//     createApp(App, { mouse: true }).run();
+//
+// The imperative API underneath (`App`, `Screen`, `Buffer`, widgets) is still
+// exported and unchanged.
 
 export { App, AppOptions, Timer, nowMs } from "./app.tdm";
 export { Terminal, TerminalOptions } from "./term.tdm";
@@ -84,3 +87,37 @@ export { LogPane, LogLine } from "./logpane.tdm";
 export { Scroll, drawScrollbar } from "./scroll.tdm";
 export { TextArea } from "./textarea.tdm";
 export { Modal, Confirm, Toast, FocusArea, leavesOf } from "./overlay.tdm";
+export {
+  Element,
+  normalizeChildren,
+  styleFrom,
+  Box,
+  Row,
+  Column,
+  Label,
+  Rule,
+  Gap,
+  Button,
+  TextField,
+  Editor,
+  List,
+  Grid,
+  TabStrip,
+  Progress,
+  Loader,
+  Log,
+  ScrollView,
+  Dialog,
+  Use }
+from "./element.tdm";
+export { ButtonWidget } from "./button.tdm";
+export {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useApp,
+  component,
+  createApp,
+  statsOf }
+from "./declarative.tdm";

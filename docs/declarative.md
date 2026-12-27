@@ -1,0 +1,232 @@
+# Declarative bell — a design note
+
+Status: implemented by this branch. The low-level layer (`App`, `Screen`,
+`Buffer`, layout, widgets) is unchanged and still public.
+
+## What was wrong with the imperative surface
+
+The unit-1 API is honest about the machine and awkward for a person:
+
+```tandem
+const app = new App();
+app.onFrame = (a: App): void => {
+  a.screen.buf.set(1, 1, "hello from bell", rgb(120, 200, 255));
+};
+app.onKey = (a: App, event: any): boolean => {
+  if (event.name === "q") { a.quit(); return true; }
+  return false;
+};
+app.run();
+```
+
+The program draws cells itself or builds and mutates a widget tree by hand,
+reconciles the tree with the state itself, and wires one event callback that
+must know every widget's behaviour. Nothing is wrong with that as the layer
+underneath — it is the layer that makes frames, colours and diffs small — but
+it is not the layer to write an interface against. A counter needs a label, a
+button and a number that survives a redraw; an imperative program has to keep
+the widget objects in global variables and remember which of them to change
+after every event.
+
+The unit-5 examples already show the shape the authoring layer wants. `form`
+keeps `InputField`s in module variables and syncs `Text` objects from an
+`errors` array; `gallery` reaches into `Text` objects and calls
+`spinner.advance()` from a timer. That is reconciliation written by hand, one
+ad hoc copy per program.
+
+## The surface: element functions with props and children
+
+Tandem has no JSX, so the tree needs a spelling in ordinary Tandem syntax. The
+three plausible spellings are:
+
+1. **Builder chains.** `column().gap(1).child(label("hi")).grow()`. Reads
+   backwards, every method needs a matching clear/remove, and a list of
+   children has to be appended one at a time.
+2. **A tagged template.** JSX-like syntax in a string. Tandem template literals
+   are plain strings; a parser for them would be a language inside the
+   language, lose type checking, and make interpolation of a child array
+   awkward.
+3. **Element functions.** `Box({ title: "hi", padding: 1 }, [Label({ text:
+   "hello" })])`. Object literals already read like props in Tandem; array
+   literals already read like children; a call is a component. Conditional
+   children are ordinary values (`condition ? Label({...}) : null`), lists are
+   `.map`, and the result is data a diff can walk.
+
+This branch takes (3). The functions are named from a small vocabulary of
+primitives — `Box`, `Row`, `Column`, `Label`, `Button`, `TextField`, `Editor`,
+`List`, `Grid`, `TabStrip`, `Progress`, `Spinner`, `Log`, `ScrollView`, `Rule`,
+`Gap`, `Dialog` — and return an `Element` holding a tag, props and children.
+`children` may be one element, an array, or an array with nested arrays and
+nullish gaps; anything that is not an element is ignored.
+
+```tandem
+import { createApp, Box, Column, Label, Button, useState } from "bell";
+
+fn App(): Element {
+  const [count, setCount] = useState(0);
+  return Box({ title: "counter", padding: 1 }, [
+    Label({ text: "count: " + String(count), bold: true }),
+    Button({ text: "+1", onClick: () => setCount(count + 1) }),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
+```
+
+The first argument of `createApp` is a component; it runs inside a hook frame,
+so hooks work at the top level. `createApp` returns the ordinary `App`, so
+`useApp()` inside a component, `app.quit()`, timers, themes and the whole
+low-level API are still there.
+
+## Components and hooks
+
+A component is a function that takes props and returns an element. A child
+component is declared with `component`, which returns a callable that builds an
+element instead of running the body immediately — that is what gives every
+component its own hook frame:
+
+```tandem
+fn CounterBody(props: any): Element {
+  const [n, setN] = useState(props.start);
+  return Row({ gap: 1 }, [
+    Button({ text: "-", onClick: () => setN(n - 1) }),
+    Label({ text: String(n) }),
+    Button({ text: "+", onClick: () => setN(n + 1) }),
+  ]);
+}
+const Counter = component(CounterBody);
+
+fn App(): Element {
+  return Column({ gap: 1 }, [Counter({ start: 10 })]);
+}
+```
+
+Calling `CounterBody()` directly would run its hooks in the caller's frame;
+the `component` wrapper says "this is a boundary". The wrapper is a tiny
+function; there is no class, inheritance or lifecycle object to learn.
+
+Hooks are called at the top level of a component body, in the same order on
+every render, like every hook system:
+
+| Hook | Answers |
+|---|---|
+| `useState(initial)` | `[value, setValue]`. Calling the setter marks the component dirty and asks the loop for a frame; assigning the same value (`===`) does nothing. |
+| `useEffect(effect, deps?)` | Runs after the tree is committed, once, and again whenever any dep changes (`===`, shallow). `[]` runs on mount only. The effect may return a cleanup function; it runs before the next effect and on unmount. No `deps` runs after every render. |
+| `useMemo(compute, deps)` | Caches the value until a dep changes. |
+| `useRef(initial)` | `{ current }`, a value that survives renders without causing one. |
+| `useApp()` | The low-level `App` behind this tree, for timers, `quit()`, `openModal()` and the rest. |
+
+State is the only thing that makes a component re-render; the runtime owns a
+per-component hook list keyed by position in the component instance, not by
+the variable name, which is why the order is a contract.
+
+## Reconciliation: a diff over widgets, then the cell diff
+
+Every render produces a fresh element tree. The runtime keeps an instance tree
+beside it (one node per element occurrence, carrying its widget, hook cells and
+children). On each render it walks the new tree against the old one:
+
+- **Same kind at the same place** (same host tag, or same component function,
+  with a matching key) → the old node is reused. Host props are applied to the
+  existing widget; the widget is never reconstructed. A `TextField` keeps its
+  cursor and selection, a `List` keeps its offset, a `Grid` keeps its scroll
+  position because the object that owns them is still the same object.
+- **Different kind or a new key** → the old node is unmounted (its effect
+  cleanups run, its widget leaves the tree) and a new one is created.
+- **Children of a `Row`, `Column`, `Box` or `ScrollView`** are matched first by
+  `key`, then positionally for unkeyed elements. A keyed list that is reordered
+  or spliced reuses the moved nodes and their state; `key` is read from the
+  props object and never reaches the widget.
+- **Components** re-run whenever the tree renders (there is no memo wrapper in
+  this unit). Their host children are still reconciled by identity, so a
+  re-render updates only the fields that changed rather than replacing the
+  screen.
+
+```tandem
+Column({ gap: 1 }, files.map(file =>
+  Label({ key: file, text: file, color: file === selected ? accent : undefined })
+));
+```
+
+Then the frame goes through the existing path: `Screen.render()` compares the
+new cell grid with the terminal's previous one and writes only changed runs.
+The declarative layer adds no second buffer and no second diff. `statsOf(app)`
+reports the instance-side counts (`created`, `reused`, `removed`, `renders`,
+`effects`) for tests and for a program that wants to see its own churn.
+
+Layout is the low-level layout: props become `fixed`, `flex` and `fit` sizes.
+On a child of a `Row`/`Column`/`Box`:
+
+- `grow: true` or `grow: 2` → `flex(1)` or `flex(2)`;
+- `size: 3` → `fixed(3)` along the parent's axis;
+- neither → `fit()`, the size the widget measured.
+
+`padding`, `gap`, `title`, `border`, `align`, `wrap`, colours and attribute
+flags (`fg`, `bg`, `bold`, `dim`, `italic`, `underline`, `reverse`, `strike`)
+are props on the elements that own them. Unset colours come from the theme,
+the same `Theme` the low-level widgets use; `createApp(App, { theme:
+Theme.vivid() })` themes the whole tree.
+
+## Events as props
+
+Handlers are props, never module globals:
+
+| Prop | Fires on |
+|---|---|
+| `onClick` | a left press inside the element's rectangle; the deepest element with an `onClick` under the pointer wins. |
+| `onKey(event)` | keys and text that no focused widget consumed, bubbling from the focused element to its ancestors, then the root; answer `true` to consume. |
+| `onMouse(event)` | pointer events no `onClick` handled. |
+| `onChange(value)` | `TextField` and `Editor` edits. |
+| `onSubmit(value)` | return in a `TextField`. |
+| `onSelect(index)`, `onActivate(index)`, `onSort(column, ascending)` | `List`, `Grid` and `TabStrip` selection and activation. |
+| `onScroll(offset)` | a `ScrollView` viewport moved. |
+| `onClose()` | `Dialog` closed by escape or its callback. |
+
+Key handling keeps the low-level rule: the focused widget is asked first, so
+typing into a `TextField` stays typing; only what it does not consume reaches
+`onKey` props. `Button` is focusable and activates on return or space; tab and
+shift-tab still walk the low-level focus ring, which the runtime rebuilds from
+the widget tree after each commit.
+
+The pointer path reuses each widget's rectangle after layout; a click handler
+does not need to know which widget is under it, and an `onClick` on a `Box`
+still fires when a child `Label` (which has no handler) was clicked.
+
+## Dialogs
+
+`Dialog({ open, title, width, height, onClose }, children)` is declarative at
+the call site and uses the existing `Modal` underneath: when `open` is true the
+modal is pushed on the app's modal stack and its body is reconciled like any
+other subtree; when it becomes false (or the node unmounts) it is popped.
+Escape still closes it and calls `onClose`. Because a modal takes every event
+while open, the imperative `app.openModal` / `app.toast` remain available for
+anything the declarative tree does not cover.
+
+## What stays underneath
+
+Nothing is removed or renamed:
+
+- `Buffer`, `Screen`, `Style`, `rgb`/`ansi`, `Text`, `Panel`, `Stack`,
+  `ListView`, `InputField`, `Table`, `Tabs`, `TextArea`, `Scroll`, `LogPane`,
+  `Modal`, `Confirm`, `Toast`, `FocusRing`, `Theme`, layout functions and
+  `App` are all still exported from `bell` with the same behaviour.
+- A declarative tree can contain a raw `Widget` through the `Use` escape hatch
+  (`Use({ widget: myWidget, grow: true })`), and a component can reach the
+  low-level `App` through `useApp()`.
+- The frame budget, timers, terminal restore and the diffing writer are
+  untouched. An idle declarative program is still silent: a frame is drawn only
+  when state changed or a timer asked for one.
+
+## Limits
+
+- No JSX and no compiler change: an element is a function call, so a missing
+  parenthesis is a Tandem syntax error, not a template error.
+- Hooks follow call order; a hook inside an `if`, a loop or a callback is not
+  supported (same rule as React).
+- A component returns one element; use `Column`/`Row` to group siblings. A
+  `Dialog` still lives on the app's modal stack, not in the layout flow.
+- The runtime re-renders all components on every state change. It reuses host
+  widgets and diffs the grid; it does not implement memoisation yet.
+- Tandem has no `typeof` in the version bell targets, so `useEffect` treats
+  any non-null return as its cleanup function; effects return a function or
+  nothing.

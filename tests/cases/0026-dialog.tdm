@@ -1,0 +1,48 @@
+// Dialog: open puts a modal on the app's stack, escape closes it and calls the
+// handler, and the closing update marks it closed in the tree.
+
+import { createApp, Element, Box, Column, Label, Button, Dialog, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+let closeCalls = 0;
+
+fn View(): Element {
+  const [open, setOpen] = useState(false);
+  return Column({}, [
+    Label({ text: open ? "state open" : "state closed" }),
+    Button({ text: "toggle", onClick: () => setOpen(true) }),
+    Dialog({
+      open: open,
+      title: "ask",
+      width: 30,
+      height: 7,
+      onClose: () => {
+        closeCalls++;
+        setOpen(false);
+      },
+    }, [
+      Label({ text: "inside dialog" }),
+    ]),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(50, 12);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("state closed"), "the dialog started closed: [" + text + "]");
+assert(!text.includes("inside dialog"), "a closed dialog draws nothing");
+
+app.dispatch(Event.makeKey("return", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("ask") && text.includes("inside dialog"), "the open dialog drew: [" + text + "]");
+
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(closeCalls === 1, "onClose ran once on escape, got " + String(closeCalls));
+assert(text.includes("state closed"), "the tree closed the dialog: [" + text + "]");
+assert(!text.includes("inside dialog"), "the modal left the stack");
+
+println("0026-dialog ok");

@@ -1,0 +1,70 @@
+// A button: one focusable row with a label, a click and the return/space keys.
+//
+// It is a Widget like every other control, so the focus ring, the pointer
+// routing and the frame diff do not need to know that it came from a
+// declarative element. The callback is a prop on the widget.
+
+import { Buffer } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, textWidth } from "./width.tdm";
+
+export class ButtonWidget extends Widget {
+  label: string = "";
+  onClick: (() => void) | null = null;
+  theme: Theme = Theme.dark();
+  disabled: boolean = false;
+  custom: Style | null = null;
+
+  constructor(label: string = "") {
+    super();
+    this.label = label;
+    this.focusableFlag = true;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [Math.min(maxW, textWidth(this.label) + 2), 1];
+  }
+
+  activate(): void {
+    if (this.disabled) return;
+    const fire = this.onClick;
+    if (fire !== null) fire();
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    let style = this.custom !== null ? this.custom as Style : this.theme.accent;
+    if (this.disabled) style = this.theme.dim;
+    else if (this.focused) style = this.theme.selection;
+    buf.fill(this.rect, style.fg, style.bg, style.attrs);
+    const room = Math.max(1, this.rect.w);
+    const text = " " + clip(this.label, Math.max(0, room - 2)) + " ";
+    const width = textWidth(text);
+    const x = this.rect.x + Math.max(0, Math.floor((this.rect.w - width) / 2));
+    const y = this.rect.y + Math.max(0, Math.floor((this.rect.h - 1) / 2));
+    buf.set(x, y, text, style.fg, style.bg, style.attrs);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Key) {
+      if (event.release) return false;
+      if (event.name === "return" || event.name === "space" || event.name === "enter") {
+        if (this.disabled) return true;
+        this.activate();
+        return true;
+      }
+      return false;
+    }
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "press" && event.button === 0) {
+        this.activate();
+        return true;
+      }
+    }
+    return false;
+  }
+}
