@@ -1,0 +1,55 @@
+// A workspace: a TabsView beside a sidebar, over a SplitPane that resizes from
+// the keyboard or by dragging its divider.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  SplitPane,
+  TabsView,
+  useState }
+from "bell";
+
+fn App(): Element {
+  const [tab, setTab] = useState("overview");
+  const [split, setSplit] = useState(24);
+  return Box({ title: "bell — workspace", padding: 1 }, [
+    Column({ gap: 1 }, [
+      SplitPane({
+        orientation: "horizontal",
+        split: split,
+        minFirst: 12,
+        minSecond: 8,
+        grow: true,
+        onChange: (next: number): void => { setSplit(next); },
+      }, [
+        TabsView({
+          keys: ["overview", "activity"],
+          titles: ["Overview", "Activity"],
+          active: tab,
+          grow: true,
+          onChange: (key: string): void => { setTab(key); },
+        }, [
+          Column({ gap: 1 }, [
+            Label({ text: "Overview" }),
+            Label({ text: "Arrows change tabs while the bar has the focus.", dim: true }),
+          ]),
+          Column({ gap: 1 }, [
+            Label({ text: "Activity" }),
+            Label({ text: "Nothing new in the last hour.", dim: true }),
+          ]),
+        ]),
+        Column({ gap: 1 }, [
+          Label({ text: "Sidebar" }),
+          Label({ text: "split: " + String(split) + " cells", dim: true }),
+          Label({ text: "Drag the divider, or focus it and press left/right.", dim: true }),
+        ]),
+      ]),
+      Label({ text: "tab: " + tab + " · Tab moves focus", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
