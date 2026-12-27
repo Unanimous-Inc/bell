@@ -1,0 +1,304 @@
+// A table on top of the keyed list: columns with widths and alignment, a
+// header that stays put while the rows scroll, a selection carried by row key,
+// and a sort the caller owns through `onSort`.
+//
+// The header is two fixed rows — the labels and a rule — so only the body
+// scrolls. Column widths follow the same rule as the low-level Table: a
+// positive width is honoured, a 0 or missing width shares what is left, and a
+// narrow rectangle shrinks the table instead of drawing past its edge.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { KeyedListView } from "./keyedlist.tdm";
+import { Theme } from "./theme.tdm";
+import { clip, padTo } from "./width.tdm";
+
+export class DataTableView extends KeyedListView {
+  columns: string[] = [];
+  widths: number[] = [];
+  aligns: string[] = [];
+  rows: string[][] = [];
+  sortColumn: number = -1;
+  ascending: boolean = true;
+  onSort: ((column: number, ascending: boolean) => void) | null = null;
+
+  constructor(columns: string[] = [], rows: string[][] = []) {
+    super();
+    this.columns = columns;
+    this.rows = rows;
+    for (let i = 0; i < columns.length; i++) this.widths.push(0);
+  }
+
+  get visibleRows(): number {
+    return Math.max(1, this.rect.h - 2);
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [maxW, Math.min(maxH, this.rows.length + 2)];
+  }
+
+  setData(keys: string[], rows: string[][]): void {
+    this.keys = keys;
+    this.rows = rows;
+    if (this.indexOfKey(this.selectedKey) < 0) {
+      this.selectedKey = keys.length > 0 ? keys[0] : "";
+    }
+    this.scrollIntoView();
+  }
+
+  scrollIntoView(): void {
+    const index = this.selectedIndex();
+    if (this.rect.h <= 2) {
+      if (this.offset < 0) this.offset = 0;
+      return;
+    }
+    const height = this.visibleRows;
+    if (index < 0) {
+      this.offset = 0;
+      return;
+    }
+    if (index < this.offset) this.offset = index;
+    if (index >= this.offset + height) this.offset = index - height + 1;
+    if (this.offset < 0) this.offset = 0;
+    this.clampBodyOffset();
+  }
+
+  private clampBodyOffset(): void {
+    const max = Math.max(0, this.rows.length - this.visibleRows);
+    if (this.offset > max) this.offset = max;
+    if (this.offset < 0) this.offset = 0;
+  }
+
+  alignOf(column: number): string {
+    if (column < this.aligns.length) return this.aligns[column];
+    return "left";
+  }
+
+  columnWidths(total: number): number[] {
+    const count = this.columns.length;
+    const out: number[] = [];
+    if (count === 0) return out;
+    const capacity = Math.max(0, total - (count - 1));
+    let fixedTotal = 0;
+    let flexible = 0;
+    for (let i = 0; i < count; i++) {
+      const width = i < this.widths.length ? this.widths[i] : 0;
+      if (width > 0) fixedTotal += width;
+      else flexible++;
+    }
+    let budget = fixedTotal;
+    if (flexible > 0 && capacity >= count && capacity - flexible < budget) {
+      budget = capacity - flexible;
+    }
+    if (fixedTotal > budget && budget > 0) {
+      let spare = budget;
+      for (let i = 0; i < count; i++) {
+        const width = i < this.widths.length ? this.widths[i] : 0;
+        if (width <= 0) continue;
+        let given = Math.floor((width * budget) / fixedTotal);
+        if (given < 1 && spare > 0) given = 1;
+        if (given > spare) given = spare;
+        spare -= given;
+      }
+    }
+    let fixedUsed = 0;
+    for (let i = 0; i < count; i++) {
+      const width = i < this.widths.length ? this.widths[i] : 0;
+      if (width > 0) fixedUsed += width;
+    }
+    if (fixedTotal > budget && budget > 0) {
+      fixedUsed = 0;
+      let spare = budget;
+      const scaled: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const width = i < this.widths.length ? this.widths[i] : 0;
+        if (width <= 0) {
+          scaled.push(0);
+          continue;
+        }
+        let given = Math.floor((width * budget) / fixedTotal);
+        if (given < 1 && spare > 0) given = 1;
+        if (given > spare) given = spare;
+        spare -= given;
+        scaled.push(given);
+        fixedUsed += given;
+      }
+      const room = Math.max(0, capacity - fixedUsed);
+      const share = flexible === 0 ? 0 : Math.floor(room / flexible);
+      const left = flexible === 0 ? 0 : room - share * flexible;
+      let given = 0;
+      for (let i = 0; i < count; i++) {
+        if (scaled[i] > 0) {
+          out.push(scaled[i]);
+          continue;
+        }
+        let width = share;
+        if (given < left) {
+          width++;
+          given++;
+        }
+        out.push(width);
+      }
+      return out;
+    }
+    const room = Math.max(0, capacity - fixedUsed);
+    const share = flexible === 0 ? 0 : Math.floor(room / flexible);
+    let left = flexible === 0 ? 0 : room - share * flexible;
+    for (let i = 0; i < count; i++) {
+      const width = i < this.widths.length ? this.widths[i] : 0;
+      if (width > 0) {
+        out.push(width);
+        continue;
+      }
+      let given = share;
+      if (left > 0) {
+        given++;
+        left--;
+      }
+      out.push(given);
+    }
+    return out;
+  }
+
+  requestSort(column: number): void {
+    if (column < 0 || column >= this.columns.length) return;
+    if (this.sortColumn === column) this.ascending = !this.ascending;
+    else {
+      this.sortColumn = column;
+      this.ascending = true;
+    }
+    const sort = this.onSort;
+    if (sort !== null) sort(this.sortColumn, this.ascending);
+  }
+
+  columnAt(x: number): number {
+    const widths = this.columnWidths(this.rect.w);
+    let at = this.rect.x;
+    for (let i = 0; i < widths.length; i++) {
+      if (x >= at && x < at + widths[i]) return i;
+      at += widths[i] + 1;
+    }
+    return -1;
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.offset = this.offset - event.wheel * 3;
+        this.clampBodyOffset();
+        return true;
+      }
+      if (event.action === "press") {
+        if (event.y === this.rect.y) {
+          const column = this.columnAt(event.x);
+          if (column >= 0) this.requestSort(column);
+          return true;
+        }
+        const row = this.offset + (event.y - this.rect.y - 2);
+        if (row >= 0 && row < this.keys.length) {
+          this.selectIndex(row, true);
+          const activated = this.onActivate;
+          if (activated !== null) activated(this.keys[row]);
+        }
+        return true;
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    const current = this.selectedIndex();
+    const page = this.visibleRows;
+    if (event.name === "down" || event.name === "j") {
+      this.selectIndex(current + 1, true);
+      return true;
+    }
+    if (event.name === "up" || event.name === "k") {
+      this.selectIndex(current - 1, true);
+      return true;
+    }
+    if (event.name === "pagedown") {
+      this.selectIndex(current + page, true);
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.selectIndex(current - page, true);
+      return true;
+    }
+    if (event.name === "home") {
+      this.selectIndex(0, true);
+      return true;
+    }
+    if (event.name === "end") {
+      this.selectIndex(this.keys.length - 1, true);
+      return true;
+    }
+    if (event.name === "return") {
+      const activated = this.onActivate;
+      if (activated !== null && current >= 0) activated(this.keys[current]);
+      return true;
+    }
+    if (event.name === "s") {
+      this.requestSort(this.sortColumn < 0 ? 0 : this.sortColumn);
+      return true;
+    }
+    return false;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const widths = this.columnWidths(this.rect.w);
+    const headerStyle = this.theme.header;
+    let x = this.rect.x;
+    for (let i = 0; i < this.columns.length; i++) {
+      let label = padTo(clip(this.columns[i], widths[i]), widths[i], "left");
+      if (i === this.sortColumn && widths[i] > 0) {
+        const arrow = this.ascending ? "▲" : "▼";
+        const room = widths[i] - 1;
+        label = padTo(clip(this.columns[i], room), room, "left") + arrow;
+      }
+      buf.set(x, this.rect.y, label, headerStyle.fg, headerStyle.bg, headerStyle.attrs);
+      x += widths[i] + 1;
+    }
+    if (this.rect.h > 1) {
+      buf.set(
+        this.rect.x,
+        this.rect.y + 1,
+        clip("─".repeat(Math.max(0, this.rect.w)), this.rect.w),
+        this.theme.border.fg,
+        this.theme.border.bg,
+        0
+      );
+    }
+    const height = this.visibleRows;
+    const selected = this.selectedIndex();
+    for (let row = 0; row < height; row++) {
+      const index = this.offset + row;
+      if (index >= this.rows.length) break;
+      const cells = this.rows[index];
+      const isSelected = index === selected;
+      const style = isSelected ? this.theme.selection : this.theme.text;
+      if (isSelected) {
+        buf.fill(
+          new Rect(this.rect.x, this.rect.y + 2 + row, this.rect.w, 1),
+          style.fg,
+          style.bg,
+          style.attrs
+        );
+      }
+      let at = this.rect.x;
+      for (let column = 0; column < this.columns.length; column++) {
+        const text = column < cells.length ? cells[column] : "";
+        buf.set(
+          at,
+          this.rect.y + 2 + row,
+          padTo(clip(text, widths[column]), widths[column], this.alignOf(column)),
+          style.fg,
+          style.bg,
+          style.attrs
+        );
+        at += widths[column] + 1;
+      }
+    }
+  }
+}
