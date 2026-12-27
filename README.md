@@ -285,6 +285,9 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **notes** — a keyed multi-select checklist (toggle and Shift-range) beside a
   wrapping multi-line note editor.
 
+- **workspace** — a `TabsView` beside a sidebar inside a `SplitPane`: arrows
+  change tabs, and the divider resizes from the keyboard or a pointer drag.
+
 Eight programs that exercise the widgets and the low-level API directly:
 
 
@@ -297,6 +300,7 @@ tandem build examples/commands/main.tdm     -o /tmp/cmds  && /tmp/cmds
 tandem build examples/signup/main.tdm       -o /tmp/signup && /tmp/signup
 tandem build examples/transient/main.tdm    -o /tmp/toast  && /tmp/toast
 tandem build examples/notes/main.tdm        -o /tmp/notes  && /tmp/notes
+tandem build examples/workspace/main.tdm    -o /tmp/workspace && /tmp/workspace
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
 tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
 tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files

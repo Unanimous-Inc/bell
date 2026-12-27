@@ -1,0 +1,176 @@
+// Two panes and the divider between them.
+//
+// `split` is the number of cells the first pane gets along the split axis and
+// an unset split is half the room; the divider takes one cell and the second
+// pane gets the rest. `minFirst` and `minSecond` clamp the split, so neither a
+// drag nor a key can push a pane out of reach; when the frame is smaller than
+// both minimums the room is halved instead. `orientation` is "horizontal" for
+// panes side by side and "vertical" for one above the other. Arrows (and
+// Home/End) resize while the view has the focus, and a drag on the divider
+// resizes from the pointer.
+//
+// The panes are laid out by an inner Stack: the first gets a fixed length,
+// the divider is one fixed cell, and the second takes the rest with flex, so
+// the parts always add up to the frame.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Axis, Align, fixed, flex } from "./layout.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget, Stack, Spacer } from "./widget.tdm";
+
+export class SplitPaneView extends Widget {
+  orientation: string = "horizontal";
+  split: number = -1;
+  minFirst: number = 3;
+  minSecond: number = 3;
+  step: number = 1;
+  theme: Theme = Theme.dark();
+  stack: Stack = new Stack(Axis.Row);
+  divider: Spacer = new Spacer();
+  dragging: boolean = false;
+  onChange: ((split: number) => void) | null = null;
+
+  constructor() {
+    super();
+    this.focusableFlag = true;
+  }
+
+  get horizontal(): boolean {
+    return this.orientation !== "vertical";
+  }
+
+  get total(): number {
+    return this.horizontal ? this.rect.w : this.rect.h;
+  }
+
+  // What the two panes share: the divider takes one cell when there is any.
+  get usable(): number {
+    return Math.max(0, this.total - 1);
+  }
+
+  clampSplit(value: number): number {
+    const usable = this.usable;
+    let lo = Math.max(0, this.minFirst);
+    let hi = usable - Math.max(0, this.minSecond);
+    if (hi < lo) {
+      lo = Math.floor(usable / 2);
+      hi = usable - lo;
+    }
+    let next = Math.floor(value);
+    if (next < lo) next = lo;
+    if (next > hi) next = hi;
+    return next;
+  }
+
+  // The split that is drawn: an unset split is half the room.
+  get effective(): number {
+    if (this.split < 0) return this.clampSplit(Math.floor(this.usable / 2));
+    return this.clampSplit(this.split);
+  }
+
+  splitBy(delta: number): void {
+    if (delta === 0) return;
+    this.setSplit(this.effective + delta);
+  }
+
+  setSplit(value: number): void {
+    const before = this.effective;
+    const next = this.clampSplit(value);
+    this.split = next;
+    if (next === before) return;
+    const changed = this.onChange;
+    if (changed !== null) changed(next);
+  }
+
+  dividerRect(): Rect {
+    const firstLen = this.effective;
+    if (this.horizontal) return new Rect(this.rect.x + firstLen, this.rect.y, 1, this.rect.h);
+    return new Rect(this.rect.x, this.rect.y + firstLen, this.rect.w, 1);
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    const a = this.stack.children.length > 0 ? this.stack.children[0].measure(maxW, maxH) : [0, 0];
+    const last = this.stack.children.length > 2
+      ? this.stack.children[this.stack.children.length - 1].measure(maxW, maxH)
+      : [0, 0];
+    if (this.horizontal) return [Math.min(maxW, a[0] + 1 + last[0]), Math.min(maxH, Math.max(a[1], last[1]))];
+    return [Math.min(maxW, Math.max(a[0], last[0])), Math.min(maxH, a[1] + 1 + last[1])];
+  }
+
+  arrange(): void {
+    const stack = this.stack;
+    stack.axis = this.horizontal ? Axis.Row : Axis.Column;
+    stack.align = Align.Stretch;
+    stack.gap = 0;
+    stack.sizes = [fixed(this.effective), fixed(1), flex(1)];
+    stack.layout(this.rect);
+  }
+
+  dragTo(event: Event): void {
+    const pos = this.horizontal ? event.x - this.rect.x : event.y - this.rect.y;
+    this.setSplit(pos);
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    this.stack.render(buf);
+    const div = this.dividerRect();
+    if (div.h <= 0 || div.w <= 0) return;
+    const style = this.dragging ? this.theme.accent : this.theme.border;
+    if (this.horizontal) {
+      for (let row = 0; row < div.h; row++) {
+        buf.set(div.x, div.y + row, "│", style.fg, style.bg, style.attrs);
+      }
+    } else {
+      buf.set(div.x, div.y, "─".repeat(div.w), style.fg, style.bg, style.attrs);
+    }
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) return this.handleMouse(event);
+    if (event.kind !== EventKind.Key) return false;
+    const back = this.horizontal
+      ? event.name === "left" || event.name === "h"
+      : event.name === "up" || event.name === "k";
+    const forward = this.horizontal
+      ? event.name === "right" || event.name === "l"
+      : event.name === "down" || event.name === "j";
+    if (back) {
+      this.splitBy(-this.step);
+      return true;
+    }
+    if (forward) {
+      this.splitBy(this.step);
+      return true;
+    }
+    if (event.name === "home") {
+      this.setSplit(0);
+      return true;
+    }
+    if (event.name === "end") {
+      this.setSplit(this.usable);
+      return true;
+    }
+    return false;
+  }
+
+  private handleMouse(event: Event): boolean {
+    if (!this.rect.contains(event.x, event.y) && !this.dragging) return false;
+    if (event.action === "press" && this.dividerRect().contains(event.x, event.y)) {
+      this.dragging = true;
+      return true;
+    }
+    if (this.dragging) {
+      if (event.action === "move") {
+        this.dragTo(event);
+        return true;
+      }
+      if (event.action === "release") {
+        this.dragging = false;
+        return true;
+      }
+    }
+    return this.stack.handle(event);
+  }
+}

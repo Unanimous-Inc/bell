@@ -27,6 +27,7 @@ import { InputField } from "./inputfield.tdm";
 import { TextArea } from "./textarea.tdm";
 import { Table } from "./table.tdm";
 import { Tabs } from "./tabs.tdm";
+import { SplitPaneView } from "./splitpane.tdm";
 import { ProgressBar, Spinner } from "./progress.tdm";
 import { LogPane, LogLine } from "./logpane.tdm";
 import { Scroll } from "./scroll.tdm";
@@ -456,6 +457,10 @@ class Runtime {
       node.widget = new Tabs();
       return;
     }
+    if (tag === "splitpane") {
+      node.widget = new SplitPaneView();
+      return;
+    }
     if (tag === "progress") {
       node.widget = new ProgressBar();
       return;
@@ -716,6 +721,27 @@ class Runtime {
       if (p.labels !== undefined) tabs.labels = p.labels as string[];
       if (p.active !== undefined) tabs.active = intOf(p.active, 0);
       tabs.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      return;
+    }
+    if (tag === "splitpane") {
+      const pane = node.widget as SplitPaneView;
+      pane.theme = theme;
+      pane.orientation = p.orientation !== undefined ? str(p.orientation, "horizontal") : "horizontal";
+      if (p.split !== undefined && p.split !== null) pane.split = intOf(p.split, -1);
+      pane.minFirst = p.minFirst !== undefined ? Math.max(0, intOf(p.minFirst, 3)) : 3;
+      pane.minSecond = p.minSecond !== undefined ? Math.max(0, intOf(p.minSecond, 3)) : 3;
+      pane.step = p.step !== undefined ? Math.max(1, intOf(p.step, 1)) : 1;
+      pane.onChange = p.onChange !== undefined && p.onChange !== null ? (p.onChange as fn) : null;
+      this.reconcileChildren(node, el.children);
+      const kids: Widget[] = [];
+      if (node.children.length > 0 && node.children[0].widget !== null) {
+        kids.push(node.children[0].widget as Widget);
+      }
+      kids.push(pane.divider);
+      if (node.children.length > 1 && node.children[1].widget !== null) {
+        kids.push(node.children[1].widget as Widget);
+      }
+      pane.stack.children = kids;
       return;
     }
     if (tag === "progress") {

@@ -196,6 +196,15 @@ export fn ScrollView(props?: any, children?: any): Element {
   return make("scroll", props, children);
 }
 
+// Two panes either side of a one-cell divider. `orientation` is "horizontal"
+// (side by side) or "vertical" (one above the other), `split` is the first
+// pane's cells, and `minFirst`/`minSecond` clamp it. Arrows and Home/End
+// resize while the view has the focus and the divider can be dragged;
+// `onChange(split)` reports the new size.
+export fn SplitPane(props?: any, children?: any): Element {
+  return make("splitpane", props, children);
+}
+
 // A dialog on the app's modal stack. `open` controls it; `onClose` sees an
 // escape close.
 export fn Dialog(props?: any, children?: any): Element {
