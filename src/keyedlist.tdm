@@ -1,10 +1,15 @@
 // A keyed list: rows identified by stable keys rather than positions.
 //
 // The selection is a key, not an index, so a reorder or filter keeps the same
-// row selected and the list scrolls the selection back into view. The widget
-// draws only the rows its rectangle has room for; arrows, page keys, home and
-// end, j/k, the wheel and a click all go through `selectIndex`, which reports
-// the selected key.
+// row selected and the list scrolls the selection back into view. Rows are one
+// cell high (`rowHeight = 1`), and the widget is windowed: it asks the row
+// provider only for the rows its rectangle has room for, so a 100,000-row
+// model costs the same to draw as ten rows.
+//
+// The window metrics are public: `totalRows()`, `viewportRows()`,
+// `windowStart()`, `windowEnd()`, `windowCount()`, `maxOffset()`,
+// `scrollTop()` and `scrollFraction()`. `onWindow(start, count)` fires when
+// the visible window changes.
 
 import { Buffer } from "./buffer.tdm";
 import { Style, COLOR_DEFAULT } from "./color.tdm";
@@ -16,13 +21,24 @@ import { clip, padTo, textWidth } from "./width.tdm";
 export class KeyedListView extends Widget {
   keys: string[] = [];
   items: string[] = [];
+  // A virtual model: when rowCount is positive, keySource/itemSource supply
+  // rows by index instead of the arrays above.
+  rowCount: number = 0;
+  keySource: ((index: number) => string) | null = null;
+  itemSource: ((index: number) => string) | null = null;
+  rowHeight: number = 1;
   selectedKey: string = "";
   offset: number = 0;
   theme: Theme = Theme.dark();
   // Called with the selected key when the selection moves or is activated.
   onSelect: ((key: string) => void) | null = null;
   onActivate: ((key: string) => void) | null = null;
+  onWindow: ((start: number, count: number) => void) | null = null;
   rowBackground: number = COLOR_DEFAULT;
+  cachedKey: string = "";
+  cachedIndex: number = -1;
+  lastWindowStart: number = -1;
+  lastWindowCount: number = -1;
 
   constructor(keys: string[] = [], items: string[] = []) {
     super();
@@ -32,39 +48,152 @@ export class KeyedListView extends Widget {
   }
 
   get contentRows(): number {
-    return this.keys.length;
+    return this.totalRows();
   }
 
   get scrollOffset(): number {
-    return this.offset;
+    return this.windowStart();
+  }
+
+  // ---- window and scroll metrics -----------------------------------------
+
+  totalRows(): number {
+    if (this.rowCount > 0) return this.rowCount;
+    return this.keys.length;
+  }
+
+  viewportRows(): number {
+    if (this.rect.h <= 0) return 1;
+    return Math.max(1, Math.floor(this.rect.h / Math.max(1, this.rowHeight)));
+  }
+
+  maxOffset(): number {
+    return Math.max(0, this.totalRows() - this.viewportRows());
+  }
+
+  windowStart(): number {
+    let start = this.offset;
+    if (start < 0) start = 0;
+    const max = this.maxOffset();
+    if (start > max) start = max;
+    return start;
+  }
+
+  windowEnd(): number {
+    const end = this.windowStart() + this.viewportRows();
+    const total = this.totalRows();
+    return end > total ? total : end;
+  }
+
+  windowCount(): number {
+    return this.windowEnd() - this.windowStart();
+  }
+
+  scrollTop(): number {
+    return this.windowStart() * this.rowHeight;
+  }
+
+  scrollFraction(): number {
+    const max = this.maxOffset();
+    if (max <= 0) return 0;
+    return this.windowStart() / max;
+  }
+
+  notifyWindow(): void {
+    const start = this.windowStart();
+    const count = this.windowCount();
+    if (start === this.lastWindowStart && count === this.lastWindowCount) return;
+    this.lastWindowStart = start;
+    this.lastWindowCount = count;
+    const cb = this.onWindow;
+    if (cb !== null) cb(start, count);
+  }
+
+  // ---- row access ---------------------------------------------------------
+
+  keyOf(index: number): string {
+    const source = this.keySource;
+    if (source !== null) return source(index);
+    if (index >= 0 && index < this.keys.length) return this.keys[index];
+    return String(index);
+  }
+
+  itemOf(index: number): string {
+    const source = this.itemSource;
+    if (source !== null) return source(index);
+    if (index >= 0 && index < this.items.length) return this.items[index];
+    return this.keyOf(index);
   }
 
   indexOfKey(key: string): number {
-    for (let i = 0; i < this.keys.length; i++) {
-      if (this.keys[i] === key) return i;
+    if (key === "") return -1;
+    if (this.cachedKey === key && this.cachedIndex >= 0 && this.cachedIndex < this.totalRows()) {
+      return this.cachedIndex;
+    }
+    const total = this.totalRows();
+    for (let i = 0; i < total; i++) {
+      if (this.keyOf(i) === key) {
+        this.cachedKey = key;
+        this.cachedIndex = i;
+        return i;
+      }
     }
     return -1;
   }
 
   selectedIndex(): number {
+    if (this.selectedKey === "") return -1;
     const index = this.indexOfKey(this.selectedKey);
     if (index >= 0) return index;
-    return this.keys.length > 0 ? 0 : -1;
+    return this.totalRows() > 0 ? 0 : -1;
   }
 
   selectedLabel(): string {
     const index = this.selectedIndex();
-    if (index < 0 || index >= this.items.length) return "";
-    return this.items[index];
+    if (index < 0) return "";
+    return this.itemOf(index);
   }
 
-  // New rows arrive from a render: keep the selected key if it survived,
+  // New array rows arrive from a render: keep the selected key if it survived,
   // otherwise fall back to the first row, and bring the selection on screen.
   setItems(keys: string[], items: string[]): void {
+    this.rowCount = 0;
+    this.keySource = null;
+    this.itemSource = null;
     this.keys = keys;
     this.items = items;
-    if (this.indexOfKey(this.selectedKey) < 0) {
+    this.cachedKey = "";
+    this.cachedIndex = -1;
+    const index = this.indexOfKey(this.selectedKey);
+    if (index < 0) {
       this.selectedKey = keys.length > 0 ? keys[0] : "";
+      this.cachedKey = this.selectedKey;
+      this.cachedIndex = keys.length > 0 ? 0 : -1;
+    } else {
+      this.cachedIndex = index;
+      this.cachedKey = this.selectedKey;
+    }
+    this.scrollIntoView();
+  }
+
+  // A virtual model: rows are fetched by index and only the visible window is
+  // ever asked for.
+  setModel(count: number, keyAt: ((index: number) => string) | null, itemAt: ((index: number) => string) | null): void {
+    this.keys = [];
+    this.items = [];
+    this.rowCount = count;
+    this.keySource = keyAt;
+    this.itemSource = itemAt;
+    this.cachedKey = "";
+    this.cachedIndex = -1;
+    const index = this.indexOfKey(this.selectedKey);
+    if (index < 0) {
+      this.selectedKey = count > 0 ? this.keyOf(0) : "";
+      this.cachedKey = this.selectedKey;
+      this.cachedIndex = count > 0 ? 0 : -1;
+    } else {
+      this.cachedIndex = index;
+      this.cachedKey = this.selectedKey;
     }
     this.scrollIntoView();
   }
@@ -73,18 +202,26 @@ export class KeyedListView extends Widget {
     const index = this.indexOfKey(key);
     if (index < 0) return;
     this.selectedKey = key;
+    this.cachedKey = key;
+    this.cachedIndex = index;
     this.scrollIntoView();
   }
 
   selectIndex(index: number, notify: boolean): void {
-    if (this.keys.length === 0) {
+    const total = this.totalRows();
+    if (total === 0) {
       this.selectedKey = "";
+      this.cachedKey = "";
+      this.cachedIndex = -1;
       return;
     }
     let next = index;
     if (next < 0) next = 0;
-    if (next > this.keys.length - 1) next = this.keys.length - 1;
-    this.selectedKey = this.keys[next];
+    if (next > total - 1) next = total - 1;
+    const key = this.keyOf(next);
+    this.selectedKey = key;
+    this.cachedKey = key;
+    this.cachedIndex = next;
     this.scrollIntoView();
     if (notify) {
       const cb = this.onSelect;
@@ -98,7 +235,7 @@ export class KeyedListView extends Widget {
       if (this.offset < 0) this.offset = 0;
       return;
     }
-    const height = this.rect.h;
+    const height = this.viewportRows();
     if (index < 0) {
       this.offset = 0;
       return;
@@ -114,14 +251,16 @@ export class KeyedListView extends Widget {
     this.clampOffset();
   }
 
-  private clampOffset(): void {
-    const rows = Math.max(1, this.rect.h);
-    const max = Math.max(0, this.keys.length - rows);
+  clampOffset(): void {
+    const max = this.maxOffset();
     if (this.offset > max) this.offset = max;
     if (this.offset < 0) this.offset = 0;
   }
 
   measure(maxW: number, maxH: number): number[] {
+    if (this.rowCount > 0) {
+      return [Math.min(maxW, 24), Math.min(maxH, this.rowCount)];
+    }
     let widest = 0;
     for (const item of this.items) {
       const width = textWidth(item);
@@ -134,15 +273,15 @@ export class KeyedListView extends Widget {
     if (event.kind === EventKind.Mouse) {
       if (!this.rect.contains(event.x, event.y)) return false;
       if (event.action === "wheel") {
-        this.setOffset(this.offset - event.wheel * 3);
+        this.setOffset(this.windowStart() - event.wheel * 3);
         return true;
       }
       if (event.action === "press") {
-        const row = this.offset + (event.y - this.rect.y);
-        if (row >= 0 && row < this.keys.length) {
+        const row = this.windowStart() + (event.y - this.rect.y);
+        if (row >= 0 && row < this.totalRows()) {
           this.selectIndex(row, true);
           const activated = this.onActivate;
-          if (activated !== null) activated(this.keys[row]);
+          if (activated !== null) activated(this.keyOf(row));
           return true;
         }
       }
@@ -150,7 +289,7 @@ export class KeyedListView extends Widget {
     }
     if (event.kind !== EventKind.Key) return false;
     const current = this.selectedIndex();
-    const page = Math.max(1, this.rect.h - 1);
+    const page = Math.max(1, this.viewportRows() - 1);
     if (event.name === "down" || event.name === "j") {
       this.selectIndex(current + 1, true);
       return true;
@@ -172,12 +311,12 @@ export class KeyedListView extends Widget {
       return true;
     }
     if (event.name === "end") {
-      this.selectIndex(this.keys.length - 1, true);
+      this.selectIndex(this.totalRows() - 1, true);
       return true;
     }
     if (event.name === "return") {
       const activated = this.onActivate;
-      if (activated !== null && current >= 0) activated(this.keys[current]);
+      if (activated !== null && current >= 0) activated(this.keyOf(current));
       return true;
     }
     return false;
@@ -185,17 +324,20 @@ export class KeyedListView extends Widget {
 
   render(buf: Buffer): void {
     if (this.rect.empty) return;
-    const rows = this.rect.h;
-    const bar = this.keys.length > rows;
+    const rows = this.viewportRows();
+    const total = this.totalRows();
+    const start = this.windowStart();
+    const end = this.windowEnd();
+    const bar = total > rows;
     const width = bar ? this.rect.w - 1 : this.rect.w;
     const selected = this.selectedIndex();
-    for (let row = 0; row < rows; row++) {
-      const index = this.offset + row;
-      if (index >= this.keys.length) break;
+    for (let index = start; index < end; index++) {
+      const row = index - start;
+      if (row >= this.rect.h) break;
       const isSelected = index === selected;
       const style = isSelected ? this.theme.selection : this.theme.text;
       const background = isSelected ? this.theme.selection.bg : this.rowBackground;
-      const label = index < this.items.length ? this.items[index] : this.keys[index];
+      const label = this.itemOf(index);
       buf.setPadded(
         this.rect.x,
         this.rect.y + row,
@@ -204,13 +346,13 @@ export class KeyedListView extends Widget {
         new Style(style.fg, background, style.attrs)
       );
     }
-    if (bar) {
+    if (bar && total > 0) {
       const track = Math.max(1, rows);
-      const thumb = Math.max(1, Math.floor((track * rows) / this.keys.length));
-      const maxOffset = Math.max(1, this.keys.length - rows);
-      const start = Math.floor((this.offset * (track - thumb)) / maxOffset);
+      const thumb = Math.max(1, Math.floor((track * rows) / total));
+      const maxOffset = Math.max(1, total - rows);
+      const barStart = Math.floor((start * (track - thumb)) / maxOffset);
       for (let row = 0; row < rows; row++) {
-        const on = row >= start && row < start + thumb;
+        const on = row >= barStart && row < barStart + thumb;
         buf.set(
           this.rect.right - 1,
           this.rect.y + row,
@@ -221,12 +363,13 @@ export class KeyedListView extends Widget {
         );
       }
     }
+    this.notifyWindow();
   }
 
   itemAt(x: number, y: number): string {
     if (!this.rect.contains(x, y)) return "";
-    const index = this.offset + (y - this.rect.y);
-    if (index < 0 || index >= this.items.length) return "";
-    return this.items[index];
+    const index = this.windowStart() + (y - this.rect.y);
+    if (index < 0 || index >= this.totalRows()) return "";
+    return this.itemOf(index);
   }
 }

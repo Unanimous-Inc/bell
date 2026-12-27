@@ -19,6 +19,7 @@ export class DataTableView extends KeyedListView {
   widths: number[] = [];
   aligns: string[] = [];
   rows: string[][] = [];
+  rowSource: ((index: number) => string[]) | null = null;
   sortColumn: number = -1;
   ascending: boolean = true;
   onSort: ((column: number, ascending: boolean) => void) | null = null;
@@ -31,43 +32,35 @@ export class DataTableView extends KeyedListView {
   }
 
   get visibleRows(): number {
+    return this.viewportRows();
+  }
+
+  // The header and its rule are fixed two rows; the body takes the rest.
+  viewportRows(): number {
     return Math.max(1, this.rect.h - 2);
   }
 
   measure(maxW: number, maxH: number): number[] {
-    return [maxW, Math.min(maxH, this.rows.length + 2)];
+    return [maxW, Math.min(maxH, this.totalRows() + 2)];
+  }
+
+  rowOf(index: number): string[] {
+    if (index >= 0 && index < this.rows.length) return this.rows[index];
+    const source = this.rowSource;
+    if (source !== null) return source(index);
+    return [];
   }
 
   setData(keys: string[], rows: string[][]): void {
-    this.keys = keys;
     this.rows = rows;
-    if (this.indexOfKey(this.selectedKey) < 0) {
-      this.selectedKey = keys.length > 0 ? keys[0] : "";
-    }
-    this.scrollIntoView();
+    this.rowSource = null;
+    this.setItems(keys, []);
   }
 
-  scrollIntoView(): void {
-    const index = this.selectedIndex();
-    if (this.rect.h <= 2) {
-      if (this.offset < 0) this.offset = 0;
-      return;
-    }
-    const height = this.visibleRows;
-    if (index < 0) {
-      this.offset = 0;
-      return;
-    }
-    if (index < this.offset) this.offset = index;
-    if (index >= this.offset + height) this.offset = index - height + 1;
-    if (this.offset < 0) this.offset = 0;
-    this.clampBodyOffset();
-  }
-
-  private clampBodyOffset(): void {
-    const max = Math.max(0, this.rows.length - this.visibleRows);
-    if (this.offset > max) this.offset = max;
-    if (this.offset < 0) this.offset = 0;
+  setModel(count: number, keyAt: ((index: number) => string) | null, rowAt: ((index: number) => string[]) | null): void {
+    this.rows = [];
+    this.rowSource = rowAt;
+    super.setModel(count, keyAt, null);
   }
 
   alignOf(column: number): string {
@@ -186,8 +179,7 @@ export class DataTableView extends KeyedListView {
     if (event.kind === EventKind.Mouse) {
       if (!this.rect.contains(event.x, event.y)) return false;
       if (event.action === "wheel") {
-        this.offset = this.offset - event.wheel * 3;
-        this.clampBodyOffset();
+        this.setOffset(this.windowStart() - event.wheel * 3);
         return true;
       }
       if (event.action === "press") {
@@ -196,11 +188,11 @@ export class DataTableView extends KeyedListView {
           if (column >= 0) this.requestSort(column);
           return true;
         }
-        const row = this.offset + (event.y - this.rect.y - 2);
-        if (row >= 0 && row < this.keys.length) {
+        const row = this.windowStart() + (event.y - this.rect.y - 2);
+        if (row >= 0 && row < this.totalRows()) {
           this.selectIndex(row, true);
           const activated = this.onActivate;
-          if (activated !== null) activated(this.keys[row]);
+          if (activated !== null) activated(this.keyOf(row));
         }
         return true;
       }
@@ -208,7 +200,7 @@ export class DataTableView extends KeyedListView {
     }
     if (event.kind !== EventKind.Key) return false;
     const current = this.selectedIndex();
-    const page = this.visibleRows;
+    const page = this.viewportRows();
     if (event.name === "down" || event.name === "j") {
       this.selectIndex(current + 1, true);
       return true;
@@ -230,12 +222,12 @@ export class DataTableView extends KeyedListView {
       return true;
     }
     if (event.name === "end") {
-      this.selectIndex(this.keys.length - 1, true);
+      this.selectIndex(this.totalRows() - 1, true);
       return true;
     }
     if (event.name === "return") {
       const activated = this.onActivate;
-      if (activated !== null && current >= 0) activated(this.keys[current]);
+      if (activated !== null && current >= 0) activated(this.keyOf(current));
       return true;
     }
     if (event.name === "s") {
@@ -270,12 +262,14 @@ export class DataTableView extends KeyedListView {
         0
       );
     }
-    const height = this.visibleRows;
+    const height = this.viewportRows();
+    const start = this.windowStart();
+    const end = this.windowEnd();
     const selected = this.selectedIndex();
-    for (let row = 0; row < height; row++) {
-      const index = this.offset + row;
-      if (index >= this.rows.length) break;
-      const cells = this.rows[index];
+    for (let index = start; index < end; index++) {
+      const row = index - start;
+      if (row >= height) break;
+      const cells = this.rowOf(index);
       const isSelected = index === selected;
       const style = isSelected ? this.theme.selection : this.theme.text;
       if (isSelected) {
@@ -300,5 +294,6 @@ export class DataTableView extends KeyedListView {
         at += widths[column] + 1;
       }
     }
+    this.notifyWindow();
   }
 }

@@ -255,6 +255,47 @@ column and direction, toggling direction on the same column, and the widget
 draws `▲`/`▼` when `sortColumn` and `ascending` say so. `onSelect(key)` fires
 on selection movement and `onActivate(key)` on return or a row click.
 
+## Virtualised long lists and tables
+
+Rows are a fixed one cell high (`rowHeight = 1`), so the number of rows on
+screen is `viewportRows() = max(1, floor(rect.h / rowHeight))` — for a
+`DataTable` the two fixed header rows are subtracted first. The keyed list is
+windowed: rather than owning or walking a whole dataset, it keeps a window of
+`[windowStart(), windowEnd())` and asks only those rows for their key and
+label each frame. A 100,000-row model therefore costs the same to draw as the
+rows that fit.
+
+There are two ways to supply rows:
+
+```tandem
+// An in-memory array model.
+KeyedList({ keys: ids, items: names, size: 12 })
+
+// A virtual model fetched by index; only the visible window is called.
+KeyedList({
+  rowCount: 100000,
+  keyAt: (i: number): string => "row-" + String(i),
+  itemAt: (i: number): string => "Row " + String(i),
+  size: 12,
+  onWindow: (start: number, count: number): void => {
+    status = String(start) + ".." + String(start + count - 1);
+  },
+})
+```
+
+`DataTable` takes the same virtual model with `rowCount`, `keyAt(index)` and
+`rowAt(index)` (a cell array per row), and inherits the windowing, scrolling
+and selection-by-key behaviour from the keyed list.
+
+The scroll metrics are public on both widgets: `totalRows()`,
+`viewportRows()`, `windowStart()`, `windowEnd()`, `windowCount()`,
+`maxOffset()`, `scrollTop()` and `scrollFraction()`, plus `rowHeight = 1` and
+`contentRows`/`scrollOffset` aliases. `onWindow(start, count)` is called when
+the visible window moves — by arrows, page keys, home/end, the wheel or a
+selection change — with the first visible row index and the number of rows in
+the window. Selection, keyboard movement, wheel, click and the scrollbar all
+work from the same clamped offset, so the window never points past the end.
+
 ## A single-line text input
 
 `TextInput` is the full single-line field: `value` is controlled through

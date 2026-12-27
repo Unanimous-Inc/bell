@@ -1,0 +1,78 @@
+// A 100,000-row virtual model in KeyedList: only the visible window is asked
+// for, scrolling moves the window, and the window callback reports metrics.
+
+import { createApp, Element, Box, Column, Label, KeyedList, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+let reads = 0;
+const windows: string[] = [];
+
+fn View(): Element {
+  const [selected, setSelected] = useState("k0");
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Label({ text: "selected=" + selected, size: 1 }),
+      KeyedList({
+        rowCount: 100000,
+        keyAt: (i: number): string => "k" + String(i),
+        itemAt: (i: number): string => {
+          reads++;
+          return "row-" + String(i);
+        },
+        selected: selected,
+        size: 8,
+        onSelect: (key: string): void => { setSelected(key); },
+        onWindow: (start: number, count: number): void => {
+          windows.push(String(start) + ":" + String(count));
+        },
+      }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 14);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("selected=k0"), "the first key is selected: [" + text + "]");
+assert(text.includes("row-0") && text.includes("row-7"), "the first window is drawn: [" + text + "]");
+assert(!text.includes("row-8"), "rows after the window are not drawn: [" + text + "]");
+assert(reads === 8, "only the eight visible rows were read, got " + String(reads));
+assert(windows.length >= 1 && windows[0] === "0:8", "the first window reported start 0 count 8, got " + String(windows.length));
+
+reads = 0;
+for (let i = 0; i < 10; i++) app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k10"), "ten downs selected k10: [" + text + "]");
+assert(text.includes("row-3") && text.includes("row-10"), "the window scrolled to rows 3..10: [" + text + "]");
+assert(!text.includes("row-2") && !text.includes("row-0"), "old rows left the window: [" + text + "]");
+assert(reads === 8, "scrolling read only the eight visible rows, got " + String(reads));
+assert(windows[windows.length - 1] === "3:8", "the window moved to start 3, got " + windows[windows.length - 1]);
+
+reads = 0;
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k99999"), "end selected the last row: [" + text + "]");
+assert(text.includes("row-99992") && text.includes("row-99999"), "the last window is drawn: [" + text + "]");
+assert(!text.includes("row-0"), "the top left the window: [" + text + "]");
+assert(reads === 8, "the last window read only eight rows, got " + String(reads));
+assert(windows[windows.length - 1] === "99992:8", "the last window is 99992:8, got " + windows[windows.length - 1]);
+
+reads = 0;
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k0") && text.includes("row-0"), "home returned to the first row: [" + text + "]");
+assert(reads === 8, "jumping home read only eight rows, got " + String(reads));
+assert(windows[windows.length - 1] === "0:8", "home reported the first window again");
+
+app.dispatch(Event.makeKey("pagedown", false, false, false));
+app.dispatch(Event.makeKey("pagedown", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k14"), "two page downs selected k14: [" + text + "]");
+assert(windows[windows.length - 1] === "7:8", "two page downs moved the window to 7:8, got " + windows[windows.length - 1]);
+
+println("0033-virtual-list ok");

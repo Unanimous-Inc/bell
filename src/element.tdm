@@ -126,7 +126,9 @@ export fn Editor(props?: any): Element {
 }
 
 // A selectable list. `selected` is the index, `onSelect` reports moves,
-// `onActivate` reports return or a click on the selected row.
+// `onActivate` reports return or a click on the selected row. For a large
+// virtual model pass `rowCount`, `keyAt(index)` and `itemAt(index)` instead of
+// `keys`/`items`; only the visible rows are requested (row height 1 cell).
 export fn List(props?: any): Element {
   return make("list", props, null);
 }
@@ -146,7 +148,9 @@ export fn Grid(props?: any): Element {
 // A keyed table over the keyed list: `columns`, `rows` and `keys` (parallel to
 // the rows), `widths` and `aligns` per column, `selected` by row key, a fixed
 // header with sort indicators, `onSort(column, ascending)`, `onSelect(key)`
-// and `onActivate(key)`. The body scrolls under the fixed header.
+// and `onActivate(key)`. The body scrolls under the fixed header. For a large
+// virtual model pass `rowCount`, `keyAt(index)` and `rowAt(index)` instead of
+// `rows`/`keys`; only the visible body rows are requested.
 export fn DataTable(props?: any): Element {
   return make("datatable", props, null);
 }
