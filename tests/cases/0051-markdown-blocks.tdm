@@ -1,0 +1,82 @@
+// MarkdownView blocks: numbered lists, a fenced code block drawn in the code
+// style, and a long document scrolled through the pager's window.
+
+import { createApp, Element, Column, MarkdownView } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const doc: string = "1. first step\n2. second step\n3. third step\n\n```tandem\nconst x = 1;\nprintln(x);\n```\n\nAfter the code.\n";
+
+fn View(): Element {
+  return Column({}, [
+    MarkdownView({ markdown: doc, grow: true }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 12);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("1. first step"), "the first numbered item keeps its marker: [" + text + "]");
+assert(text.includes("2. second step") && text.includes("3. third step"), "the rest of the numbered list is drawn: [" + text + "]");
+assert(!text.includes("1. 1."), "the marker is drawn once: [" + text + "]");
+assert(text.includes("const x = 1;") && text.includes("println(x);"), "the code block lines are drawn: [" + text + "]");
+assert(!text.includes("```"), "the fences are gone: [" + text + "]");
+assert(text.includes("After the code."), "the paragraph after the code is drawn: [" + text + "]");
+
+// The code block sits on the surface background: its first cell differs from
+// a plain paragraph cell.
+const lines = app.screen.buf.lines();
+const cols = app.screen.buf.cols;
+let codeRow = -1;
+let paraRow = -1;
+for (let i = 0; i < lines.length; i++) {
+  if (lines[i].includes("const x = 1;")) codeRow = i;
+  if (lines[i].includes("After the code.")) paraRow = i;
+}
+assert(codeRow >= 0 && paraRow >= 0, "both rows are on screen");
+let codeCol = lines[codeRow].indexOf("const");
+assert(
+  app.screen.buf.bg[codeRow * cols + codeCol] !== app.screen.buf.bg[paraRow * cols + 0],
+  "the code block has the surface background"
+);
+assert(
+  app.screen.buf.fg[codeRow * cols + codeCol] !== app.screen.buf.fg[paraRow * cols + 0],
+  "the code block draws in the accent colour"
+);
+
+// A long document: only the visible window is drawn, and the pager scrolls it.
+fn makeLongDoc(): string {
+  let out = "## Long\n\n";
+  for (let i = 0; i < 40; i++) {
+    out += "Paragraph " + (i < 10 ? "0" : "") + String(i) + " of the long document.\n\n";
+  }
+  return out;
+}
+
+const longDoc = makeLongDoc();
+
+fn LongView(): Element {
+  return Column({}, [
+    MarkdownView({ markdown: longDoc, grow: true }),
+  ]);
+}
+
+const longApp = createApp(LongView, { focusRing: false });
+longApp.screen.resize(30, 7);
+longApp.paint();
+text = longApp.screen.text();
+assert(text.includes("Paragraph 00"), "the long document starts at the top: [" + text + "]");
+assert(!text.includes("Paragraph 39"), "the tail is below the fold: [" + text + "]");
+
+longApp.dispatch(Event.makeKey("end", false, false, false));
+longApp.paint();
+text = longApp.screen.text();
+assert(text.includes("Paragraph 39"), "End scrolled to the tail: [" + text + "]");
+assert(!text.includes("Paragraph 00"), "the top scrolled out: [" + text + "]");
+
+longApp.dispatch(Event.makeKey("pageup", false, false, false));
+longApp.paint();
+text = longApp.screen.text();
+assert(!text.includes("Paragraph 39"), "PageUp moved back a page: [" + text + "]");
+
+println("0051-markdown-blocks ok");
