@@ -455,6 +455,45 @@ starts a drag that follows the pointer until release and reports every new
 size through `onChange`. When the frame is smaller than both minimums the
 room is halved instead of overflowing it.
 
+## A pager: follow, search and wrap
+
+`LogView` pages a list of lines. It is windowed over the keyed list, so only
+the rows the rectangle has room for are composed, and it is controlled through
+the same props whether the lines come from a file or arrive one at a time:
+
+```tandem
+LogView({
+  lines: logLines,
+  query: query,
+  follow: true,
+  wrap: false,
+  grow: true,
+  onFollowChange: (on: boolean): void => setFollowing(on),
+  onMatchChange: (index: number, count: number): void => setMatch(index, count),
+})
+```
+
+- **Follow-tail.** `follow` keeps the newest line at the bottom while new
+  lines arrive. Scrolling up (arrows, page keys, the wheel) turns following
+  off and reports it through `onFollowChange(false)`; End, or the `f` key,
+  goes back to the tail and turns it on again. Without a `follow` prop the
+  view owns the flag itself.
+- **Search.** `query` is the search text. Every line that contains it is a
+  match: matched rows are drawn in `theme.warning` and the matching text inside
+  them in `theme.selection`. When the query changes the view jumps to the
+  first match at or after the top of the screen (wrapping round to the first
+  match when there is none after it), centres it and reports the position with
+  `onMatchChange(index, count)`; `n` and Shift+n move to the next and previous
+  match with wrap-around. An empty match list reports `(-1, 0)`.
+- **Wrap.** `w` (or the `wrap` prop) reflows each line into as many visual
+  rows as the rectangle needs. Offsets stay in visual rows, so scrolling,
+  follow and match jumps all work while wrapped; the first visual row of the
+  line that was at the top stays at the top when the width or the toggle
+  changes.
+- **Keys.** Up/down (and j/k), PageUp/PageDown and space, Home and End, `f`,
+  `w`, `n`/Shift+n; the wheel scrolls three rows. `onWindow(start, count)`
+  reports the visible visual-row window, like the keyed list underneath.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks
