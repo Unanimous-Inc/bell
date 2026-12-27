@@ -1,0 +1,12 @@
+// The focus ring: an accent border drawn one cell outside the focused
+// element's rectangle. The buffer clips it, so an element at the edge of the
+// screen still gets the edges that fit.
+
+import { Buffer, Rect, drawBorder, BORDER_SINGLE } from "./buffer.tdm";
+import { Style } from "./color.tdm";
+
+export fn drawFocusRing(buf: Buffer, rect: Rect, style: Style): void {
+  if (rect.empty) return;
+  const outer = new Rect(rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2);
+  drawBorder(buf, outer, BORDER_SINGLE, style);
+}
