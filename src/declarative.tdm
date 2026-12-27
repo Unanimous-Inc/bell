@@ -584,12 +584,20 @@ class Runtime {
     if (tag === "keyedlist") {
       const list = node.widget as KeyedListView;
       list.theme = theme;
-      const keys = p.keys !== undefined ? p.keys as string[] : [];
-      const items = p.items !== undefined ? p.items as string[] : keys;
-      list.setItems(keys, items);
+      if (p.rowCount !== undefined) {
+        const count = intOf(p.rowCount, 0);
+        const keyAt = p.keyAt !== undefined && p.keyAt !== null ? (p.keyAt as fn) : null;
+        const itemAt = p.itemAt !== undefined && p.itemAt !== null ? (p.itemAt as fn) : null;
+        list.setModel(count, keyAt, itemAt);
+      } else {
+        const keys = p.keys !== undefined ? p.keys as string[] : [];
+        const items = p.items !== undefined ? p.items as string[] : keys;
+        list.setItems(keys, items);
+      }
       if (p.selected !== undefined) list.selectKey(str(p.selected, ""));
       list.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
       list.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
+      list.onWindow = p.onWindow !== undefined && p.onWindow !== null ? (p.onWindow as fn) : null;
       return;
     }
     if (tag === "datatable") {
@@ -598,7 +606,14 @@ class Runtime {
       const keys = p.keys !== undefined ? p.keys as string[] : [];
       const rows = p.rows !== undefined ? p.rows as string[][] : [];
       table.columns = p.columns !== undefined ? p.columns as string[] : [];
-      table.setData(keys, rows);
+      if (p.rowCount !== undefined) {
+        const count = intOf(p.rowCount, 0);
+        const keyAt = p.keyAt !== undefined && p.keyAt !== null ? (p.keyAt as fn) : null;
+        const rowAt = p.rowAt !== undefined && p.rowAt !== null ? (p.rowAt as fn) : null;
+        table.setModel(count, keyAt, rowAt);
+      } else {
+        table.setData(keys, rows);
+      }
       if (p.widths !== undefined) {
         const widths = (p.widths as number[]).slice();
         while (widths.length < table.columns.length) widths.push(0);
@@ -617,6 +632,7 @@ class Runtime {
       table.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
       table.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
       table.onSort = p.onSort !== undefined && p.onSort !== null ? (p.onSort as fn) : null;
+      table.onWindow = p.onWindow !== undefined && p.onWindow !== null ? (p.onWindow as fn) : null;
       return;
     }
     if (tag === "grid") {
