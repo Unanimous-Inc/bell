@@ -2,45 +2,35 @@
 //
 //   tandem build examples/frametime/main.tdm -o frametime && ./frametime [frames]
 //
-// The bar moves every 16 ms and the loop draws at 60 fps. Each frame's cost is
-// measured around `paint()` — clear, the widget render, the diff, and the write
-// to the terminal — so the numbers include everything a frame does. When the
-// run ends the terminal is restored and the summary is printed to stdout.
+// The bar moves every 16 ms and the loop draws at 60 fps. Every repaint reads
+// the loop's own measurement of the frame that just finished — clear, the
+// widget render, the diff and the write to the terminal — so the numbers
+// include everything a frame does. When the run ends the terminal is restored
+// and the summary is printed to stdout.
 //
 // Under a loaded box the numbers move with the load; that is what the load
 // average in the printout is for.
 
-import { App, Theme, Panel, Stack, Spinner, ProgressBar, Text, Event, EventKind, Axis, Edges, fixed, flex } from "bell";
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  Loader,
+  Progress,
+  Event,
+  EventKind,
+  useApp,
+  useState,
+  useEffect,
+  useRef }
+from "bell";
 
 const total = argv.length > 0 ? parseInt(String(argv[0]), 10) : 300;
 
-const app = new App({ fps: 60, mouse: false });
-const theme = Theme.vivid();
-app.theme = theme;
-
-const spinner = new Spinner("rendering");
-const bar = new ProgressBar(0, "frame");
-const note = new Text("", theme.dim);
-const heading = new Text("bell — frame time", theme.heading);
-
-const column = new Stack(Axis.Column);
-column.add(heading, fixed(1));
-column.add(note, fixed(1));
-column.add(spinner, fixed(1));
-column.add(bar, fixed(1));
-const panel = new Panel(column);
-panel.padded = Edges.all(1);
-panel.borderStyle = theme.borderFocused;
-panel.fillStyle = theme.text.withBg(theme.surface);
-app.root = panel;
-
-// frameCost holds the cost of the frame that just finished: "paint" measures
-// the frame, so reading it in onFrame means one frame behind, which is exact
-// once the run is over.
-let samples: number[] = [];
-let bytes: number[] = [];
-let frame = 0;
-let started = false;
+const samples: number[] = [];
+const bytes: number[] = [];
 
 fn summarise(values: number[]): string {
   if (values.length === 0) return "none";
@@ -53,43 +43,58 @@ fn summarise(values: number[]): string {
   return "mean " + (sum / sorted.length).toFixed(3) + "ms  p50 " + at(0.5).toFixed(3) + "ms  p95 " + at(0.95).toFixed(3) + "ms  p99 " + at(0.99).toFixed(3) + "ms  max " + sorted[sorted.length - 1].toFixed(3) + "ms";
 }
 
-app.onFrame = (a: App): void => {
-  if (started) {
-    samples.push(a.lastFrameMs);
-    bytes.push(a.lastBytes);
+fn App(): Element {
+  const app = useApp();
+  const seen = useRef(false);
+  const [frame, setFrame] = useState(0);
+  // The loop has measured the frame that produced this render; keep it, and
+  // skip the first render because no frame has finished before it.
+  if (seen.current) {
+    samples.push(app.lastFrameMs);
+    bytes.push(app.lastBytes);
+  } else {
+    seen.current = true;
   }
-  started = true;
-  frame++;
-  spinner.advance();
-  bar.value = (frame % 200) / 200;
-  note.text = "frame " + String(frame) + " of " + String(total) + "   last " + a.lastFrameMs.toFixed(3) + "ms   bytes " + String(a.lastBytes);
-  if (frame >= total) a.quit();
-};
+  useEffect((): fn => {
+    if (frame >= total) {
+      app.quit();
+      return (): void => {};
+    }
+    const id = app.setTimeout((): void => { setFrame(frame + 1); }, 16);
+    return (): void => { app.clearTimer(id); };
+  }, [frame]);
+  return Box({
+    title: "bell — frame time",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      Label({ text: "bell — frame time", bold: true, size: 1 }),
+      Label({
+        text: "frame " + String(frame) + " of " + String(total) + "   last " + app.lastFrameMs.toFixed(3) + "ms   bytes " + String(app.lastBytes),
+        dim: true,
+        size: 1,
+      }),
+      Loader({ label: "rendering", frame: frame }),
+      Progress({ value: (frame % 200) / 200, label: "frame" }),
+    ]),
+  ]);
+}
 
-app.setInterval(
-  () => {
-    app.requestFrame();
-  },
-  16
-);
-
-app.onEvent = (a: App, event: Event): boolean => {
-  if (event.kind === EventKind.Key && event.name === "q") {
-    a.quit();
-    return true;
-  }
-  return false;
-};
-
+const app = createApp(App, { fps: 60, mouse: false });
 app.run();
 
 let totalBytes = 0;
 for (const b of bytes) totalBytes += b;
 println("frames=" + String(samples.length));
 println("frame_cost " + summarise(samples));
-println(
-  "bytes_per_frame mean=" + (bytes.length === 0 ? "0" : (totalBytes / bytes.length).toFixed(1))
-);
+println("bytes_per_frame mean=" + (bytes.length === 0 ? "0" : (totalBytes / bytes.length).toFixed(1)));
 println(
   "app_stats frames=" + String(app.stats().frames) + " meanMs=" + Number(app.stats().meanMs).toFixed(3) + " maxMs=" + Number(app.stats().maxMs).toFixed(3)
 );

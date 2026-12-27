@@ -3,6 +3,12 @@
 Everything a program can call, by module. The surface grows one unit at a time,
 and this document is the record: if a call is not here, it is not public.
 
+The declarative layer comes first and is the surface to write a program
+against. Everything after it — the `App` loop with `app.onFrame`/`app.onKey`,
+`Screen`, `Buffer`, layout, widgets and events — is the low-level layer the
+declarative runtime is built on; it remains public and unchanged, and a
+declarative program reaches it through `useApp()` and `Use`.
+
 ```tandem
 import { … } from "bell";
 ```

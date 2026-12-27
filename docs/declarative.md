@@ -28,11 +28,13 @@ button and a number that survives a redraw; an imperative program has to keep
 the widget objects in global variables and remember which of them to change
 after every event.
 
-The unit-5 examples already show the shape the authoring layer wants. `form`
-keeps `InputField`s in module variables and syncs `Text` objects from an
-`errors` array; `gallery` reaches into `Text` objects and calls
-`spinner.advance()` from a timer. That is reconciliation written by hand, one
-ad hoc copy per program.
+The unit-5 examples showed the shape the authoring layer wanted, written the
+only way the low-level API allowed: `form` kept `InputField`s in module
+variables and synced `Text` objects from an `errors` array, and `gallery`
+reached into `Text` objects and called `spinner.advance()` from a timer. That
+is reconciliation written by hand, one ad hoc copy per program. Every example
+in `examples/` now goes through the declarative layer; the low-level surface
+stays here as the layer underneath and as the API in `docs/api.md`.
 
 ## The surface: element functions with props and children
 

@@ -10,7 +10,7 @@ A bicycle bell, because the bikes are tandem.
 **Docs status:** documents bell against Tandem 4.13, checked at this branch.
 
 ```tandem
-import { createApp, Box, Column, Label, Button, useState } from "bell";
+import { createApp, Element, Box, Column, Label, Button, useState } from "bell";
 
 fn App(): Element {
   const [count, setCount] = useState(0);
@@ -78,6 +78,8 @@ A component is a function from props to an element. A child component is
 wrapped in `component` so the runtime gives it its own hook frame:
 
 ```tandem
+import { createApp, Element, Row, Column, Label, Button, useState, component } from "bell";
+
 fn CounterBody(props: any): Element {
   const [n, setN] = useState(props.start);
   return Row({ gap: 1 }, [
@@ -91,6 +93,8 @@ const Counter = component(CounterBody);
 fn App(): Element {
   return Column({ gap: 1 }, [Counter({ start: 10 })]);
 }
+
+createApp(App).run();
 ```
 
 Hooks are `useState`, `useEffect`, `useMemo`, `useRef` and `useApp`; they are
@@ -140,6 +144,8 @@ focused widget consumed, bubbling from the focused element to its ancestors.
 handler uses `useApp()`:
 
 ```tandem
+import { createApp, Element, Box, Label, Button, Event, EventKind, useApp } from "bell";
+
 fn App(): Element {
   const app = useApp();
   return Box({ title: "keys", onKey: (event: Event): boolean => {
@@ -150,6 +156,8 @@ fn App(): Element {
     Button({ text: "ok", onClick: () => app.quit() }),
   ]);
 }
+
+createApp(App).run();
 ```
 
 Typing into a `TextField` still goes to the focused widget first, so a `q` in a
@@ -235,7 +243,7 @@ widget tree you laid out yourself. A declarative program can use all of it:
 `Use` drops a widget you built by hand into the tree.
 
 ```tandem
-import { App, rgb, ATTR_BOLD } from "bell";
+import { App, Event, rgb, ATTR_BOLD } from "bell";
 
 const app = new App();
 app.onFrame = (a: App): void => {
@@ -250,7 +258,8 @@ app.run();
 
 ## Examples
 
-A complete declarative program, built and run the way a person would:
+Every example is a declarative program — elements, components and hooks over
+the low-level widgets. Build and run one the way a person would:
 
 ```sh
 tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
@@ -288,65 +297,51 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **workspace** — a `TabsView` beside a sidebar inside a `SplitPane`: arrows
   change tabs, and the divider resizes from the keyboard or a pointer drag.
 
-Eight programs that exercise the widgets and the low-level API directly:
+- **layout** — a screen made of constraints rather than arithmetic: two rows of
+  chrome, a sidebar that is fixed while there is room for it, and a pane that
+  takes what is left. Resize the window and every rectangle is resolved again.
 
+- **gallery** — every widget on one screen: tabs, a list, a field, a progress
+  bar, a spinner, a log, a modal and a toast, with the shortcuts `m`, `y` and
+  space.
 
-```sh
-tandem build examples/search/main.tdm       -o /tmp/search && /tmp/search
-tandem build examples/profile/main.tdm      -o /tmp/profile && /tmp/profile
-tandem build examples/leaderboard/main.tdm  -o /tmp/board && /tmp/board
-tandem build examples/longlist/main.tdm     -o /tmp/long  && /tmp/long
-tandem build examples/commands/main.tdm     -o /tmp/cmds  && /tmp/cmds
-tandem build examples/signup/main.tdm       -o /tmp/signup && /tmp/signup
-tandem build examples/transient/main.tdm    -o /tmp/toast  && /tmp/toast
-tandem build examples/notes/main.tdm        -o /tmp/notes  && /tmp/notes
-tandem build examples/workspace/main.tdm    -o /tmp/workspace && /tmp/workspace
-tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
-tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
-tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files
-tandem build examples/form/main.tdm         -o /tmp/form   && /tmp/form
-tandem build examples/frametime/main.tdm    -o /tmp/time   && /tmp/time
-tandem build examples/gallery/main.tdm      -o /tmp/gallery && /tmp/gallery
-tandem build examples/layout/main.tdm       -o /tmp/layout && /tmp/layout
-tandem build examples/live-table/main.tdm   -o /tmp/table  && /tmp/table
-```
+- **live-table** — a `DataTable` of four services whose latency and error rate
+  move every 400 ms while a spinner turns and a progress bar shows the cluster
+  load. The caller sorts, the feed pauses on space, and a timer asks for a
+  frame.
 
-- **cells**: the smallest thing bell draws. A frame of cells, a box and a
-  counter that only repaints when the counter changes. Space asks for a frame,
-  `r` repaints everything.
-
-- **events**: every kind of event bell reports as it arrives: a key with its
-  modifiers, the character that is text, a pointer press and drag, a paste,
-  focus and a resize.
-
-- **file-browser** — a directory in a `ListView` beside a panel that previews
-  the selection: type, size, path, the first lines of a text file or the head of
-  a directory. `/` opens a filter field, return descends, backspace goes up, and
-  the key that has a meaning for the whole program is claimed before the
-  focused widget sees it.
-
-- **form**: three `InputField`s (name, email, note), a `Tabs` row for the
-  role and a notification switch, with validation on submit: a bad address
-  keeps the form open, marks the field and shows the reason, and a good one
-  fills the panel that says what would be sent. Tab and shift-tab walk the
-  ring, space toggles, return submits.
+- **file-browser** — a directory in a `KeyedList` beside a panel that previews
+  the selection: type, size, path, the first lines of a text file or the head
+  of a directory. `/` opens a filter field, return descends, backspace goes up,
+  and the key that has a meaning for the whole program is claimed on the tree's
+  `onKey` before the focused widget sees it.
 
 - **frametime** — a progress bar animated at a fixed rate with a settled frame
   budget, measuring every frame from before the layout to after the write. It
   prints the frame count, the mean, the p95 and the worst frame when you press
   `q`; `docs/frame-timings.md` records what it measured on a real terminal.
 
-- **gallery**: every widget on one screen: tabs, a list, a table-free pane of
-  fields, a progress bar, a spinner, a log, a modal, a confirm and a toast.
+The low-level widgets the declarative layer wraps are still public:
+`docs/api.md` documents the `App` loop, `Screen`, `Buffer`, layout, widgets and
+events, and `Use({ widget })` drops a hand-built widget into a declarative tree.
+The cases under `tests/cases/` cover the low-level layer directly.
 
-- **layout**: a screen made of constraints rather than arithmetic. Two rows of
-  chrome, a sidebar that is fixed while there is room for it, and a pane that
-  takes what is left.
-
-- **live-table**: a table of four services whose latency and error rate move
-  every 400 ms while a spinner turns and a `ProgressBar` shows the window. A
-  timer that asks for a frame, sorting the program owns, a paused feed, no
-  redraw at all when nothing changed.
+```sh
+tandem build examples/search/main.tdm       -o /tmp/search && /tmp/search
+tandem build examples/profile/main.tdm      -o /tmp/profile && /tmp/profile
+tandem build examples/leaderboard/main.tdm  -o /tmp/board  && /tmp/board
+tandem build examples/longlist/main.tdm     -o /tmp/long   && /tmp/long
+tandem build examples/commands/main.tdm     -o /tmp/cmds   && /tmp/cmds
+tandem build examples/signup/main.tdm       -o /tmp/signup && /tmp/signup
+tandem build examples/transient/main.tdm    -o /tmp/toast  && /tmp/toast
+tandem build examples/notes/main.tdm        -o /tmp/notes  && /tmp/notes
+tandem build examples/workspace/main.tdm    -o /tmp/workspace && /tmp/workspace
+tandem build examples/layout/main.tdm       -o /tmp/layout && /tmp/layout
+tandem build examples/gallery/main.tdm      -o /tmp/gallery && /tmp/gallery
+tandem build examples/live-table/main.tdm   -o /tmp/table  && /tmp/table
+tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files
+tandem build examples/frametime/main.tdm    -o /tmp/time   && /tmp/time
+```
 
 The captures in `docs/frames/` come from `tools/ptyrun.py` driving the built
 binaries in a pty, so each frame is what the program actually drew.
@@ -438,6 +433,16 @@ TANDEM=../tandem/bin/tandem ./tests/run.sh
 One `.tdm` file per case in `tests/cases/`, each asserting its own behaviour
 against the buffer and the bytes, never against a terminal.
 
+The complete programs in this README are compiled by the doc check, so a
+snippet that stops compiling fails before it can teach the wrong thing:
+
+```sh
+python3 tools/doccheck.py
+```
+
+It reads every fenced `tandem` block that starts with an `import`, rewrites
+the bare `"bell"` import to the checkout's `src/main.tdm`, and builds each one.
+
 ## Capturing frames
 
 `tools/ptyrun.py` runs a built binary in a pty of a fixed size, types at it on a
@@ -447,11 +452,11 @@ screenshots in `docs/` are made, so a frame in the documentation is a frame the
 program actually drew.
 
 ```sh
-tandem build examples/cells/main.tdm -o /tmp/cells
+tandem build examples/counter/main.tdm -o /tmp/counter
 python3 tools/ptyrun.py --cols 100 --rows 30 --out /tmp/frames.json \
-    --step '400:' --label start --step '300:q' -- /tmp/cells
+    --step '400:' --label start --step '300:q' -- /tmp/counter
 python3 tools/frames.py /tmp/frames.json -o /tmp/frames.html
-python3 tools/render_png.py /tmp/frames.json --out-dir docs/frames --prefix cells
+python3 tools/render_png.py /tmp/frames.json --out-dir docs/frames --prefix counter
 ```
 
 ## Design notes
