@@ -276,6 +276,9 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **commands** — global chords registered with `useKeymap`, a `CommandPalette`
   that filters and runs them, and `ChordHints` in the footer.
 
+- **signup** — a validated form over two `TextInput`s: inline errors, submit
+  only when valid, and a dirty-exit confirmation on Escape.
+
 Eight programs that exercise the widgets and the low-level API directly:
 
 
@@ -285,6 +288,7 @@ tandem build examples/profile/main.tdm      -o /tmp/profile && /tmp/profile
 tandem build examples/leaderboard/main.tdm  -o /tmp/board && /tmp/board
 tandem build examples/longlist/main.tdm     -o /tmp/long  && /tmp/long
 tandem build examples/commands/main.tdm     -o /tmp/cmds  && /tmp/cmds
+tandem build examples/signup/main.tdm       -o /tmp/signup && /tmp/signup
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
 tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
 tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files

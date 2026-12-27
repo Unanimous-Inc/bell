@@ -35,6 +35,10 @@ it gets its own hook frame.
 | `normalizeChord(chord)`, `chordOf(event)` | Canonical chord string from text or a key event. |
 | `CommandPalette` | Component `({ open, onClose, title?, placeholder?, width?, height?, size? })`: dialog with a `TextInput` query and windowed `KeyedList` over the registered commands; filters as you type, Enter runs, Escape closes. |
 | `ChordHints` | Component `({ commands?, separator?, dim? })`: footer line of `chord label` hints. |
+| `useForm({ initial, validate? })` | Returns a `FormState` controller for form values, errors, touched state and dirty tracking. |
+| `Form({ form, onSubmit?, onExit?, submitLabel?, submitFocusKey? }, children)` | Wraps fields with a submit button; validates all before calling `onSubmit(values)`; Escape guards exit when dirty. |
+| `FormField({ form, name, label?, focusKey?, placeholder? })` | Labelled `TextInput` bound to a form field with its error shown inline. |
+| `required(message?)`, `minLength(n, message?)`, `email(message?)`, `all(validators)` | Validator builders for `useForm`. |
 | `useState(initial)` | `[value, setValue]`; re-renders on a new value. |
 | `useEffect(effect, deps?)` | Runs after the commit; deps control reruns; a returned function is the cleanup. |
 | `useMemo(compute, deps)` | Cached value until a dep changes. |
@@ -142,6 +146,7 @@ A widget has a `rect`, a `margin`, `measure(maxW, maxH)` answering `[w, h]`,
 | `FocusRing(items)` | `set(items)`, `next()`, `prev()`, `focus(widget)`, `clear()`, `current`, `size`, `handle(event)` (tab/shift-tab only). |
 | `drawFocusRing(buf, rect, style)` | Draw the border `style` around `rect` grown by one cell when the outer rectangle fits in the buffer. |
 | `CommandRegistry` | `register(command)`, `unregister(id)`, `list()`, `findById(id)`, `match(chord)`, `handle(event)` for the per-app keybinding registry (`src/keymap.tdm`). |
+| `FormState` | `get(field)`, `set(field, value)`, `errorOf(field)`, `hasError(field)`, `validateField(field)`, `validateAll()`, `submit(cb)`, `isDirty()`, `reset()`, `valuesCopy()`, `requestExit(action)`, `cancelExit()`, `confirmExit()`, `values`/`errors`/`touched`/`submitted`/`exitPending` (`src/form.tdm`). |
 
 `App` also has `root` (a screen the loop lays out and renders for you),
 `focus` (the ring over `leavesOf(root)`), `openModal`, `closeModal`, `modal`,

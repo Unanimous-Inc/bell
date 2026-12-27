@@ -1,0 +1,43 @@
+// Validator helpers for forms: each validator takes the field value and the
+// whole value map, and answers an error message or "" when the value is fine.
+
+export fn required(message: string = "is required"): fn {
+  return (value: string, values: any): string => {
+    if (value.trim() === "") return message;
+    return "";
+  };
+}
+
+export fn minLength(length: number, message: string = ""): fn {
+  return (value: string, values: any): string => {
+    if (value.length < length) {
+      if (message !== "") return message;
+      return "needs at least " + String(length) + " characters";
+    }
+    return "";
+  };
+}
+
+export fn email(message: string = "is not a valid email"): fn {
+  return (value: string, values: any): string => {
+    const text = value.trim();
+    if (text === "") return message;
+    if (text.includes(" ")) return message;
+    const at = text.indexOf("@");
+    if (at <= 0 || at === text.length - 1) return message;
+    if (text.indexOf("@", at + 1) >= 0) return message;
+    if (!text.slice(at + 1).includes(".")) return message;
+    return "";
+  };
+}
+
+// Runs validators in order and returns the first error, or "".
+export fn all(validators: fn[]): fn {
+  return (value: string, values: any): string => {
+    for (const check of validators) {
+      const found: any = (check as fn)(value, values);
+      if (found !== undefined && found !== null && String(found) !== "") return String(found);
+    }
+    return "";
+  };
+}

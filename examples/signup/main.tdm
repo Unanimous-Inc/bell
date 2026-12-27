@@ -1,0 +1,50 @@
+// A form validating two fields: errors show inline, a valid submit prints the
+// values, and Escape asks before leaving a dirty form.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  Form,
+  FormField,
+  useApp,
+  useForm,
+  required,
+  minLength,
+  email,
+  all,
+  useState }
+from "bell";
+
+fn App(): Element {
+  const app = useApp();
+  const [saved, setSaved] = useState("");
+  const form = useForm({
+    initial: { name: "", email: "" },
+    validate: {
+      name: all([required("name is required"), minLength(2, "name is too short")]),
+      email: all([required("email is required"), email("email looks wrong")]),
+    },
+  });
+  return Box({ title: "bell — sign up", padding: 1 }, [
+    Column({}, [
+      Form({
+        form: form,
+        submitLabel: "Create account",
+        onSubmit: (values: any): void => {
+          setSaved(String(values.name) + " <" + String(values.email) + ">");
+        },
+        onExit: (): void => { app.quit(); },
+      }, [
+        FormField({ form: form, name: "name", label: "Name", placeholder: "your name" }),
+        FormField({ form: form, name: "email", label: "Email", placeholder: "you@example.com" }),
+      ]),
+      Label({ text: saved === "" ? "fill both fields and submit" : "created " + saved, dim: true }),
+      Label({ text: "Tab moves between fields and the button · Escape exits (with a confirm when dirty)", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();

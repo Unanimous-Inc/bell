@@ -322,6 +322,43 @@ the end; an initial value starts with the cursor at its end. `TextField` stays
 the shorter spelling of the same field for forms that only need `value`,
 `onChange` and `onSubmit`.
 
+## Forms and validation
+
+`useForm({ initial, validate })` returns a `FormState` controller that tracks
+every field's value, touched state, errors and whether it differs from
+`initial`. `validate` maps a field name to a function `(value, values) =>
+message`, returning `""` when valid. The `required`, `minLength`, `email` and
+`all` helpers in `src/validate.tdm` build those functions.
+
+```tandem
+const form = useForm({
+  initial: { name: "", email: "" },
+  validate: {
+    name: all([required("name is required"), minLength(2, "name is too short")]),
+    email: all([required("email is required"), email("email looks wrong")]),
+  },
+});
+```
+
+`FormField({ form, name, label, focusKey?, placeholder? })` renders a labelled
+`TextInput` from the controller and puts its validation message inline beside
+the input. The field is editable through the controller (`form.set(name,
+value)` validates and updates the error), so changing a value revalidates that
+field.
+
+`Form({ form, onSubmit, onExit?, submitLabel?, submitFocusKey? }, children)`
+wraps the fields with a submit button. Submitting marks every field touched,
+runs `validateAll()`, shows every error inline and calls `onSubmit(values)`
+only when the whole form is valid; `form.submit(callback)` returns whether it
+submitted. When the form is pristine, Escape calls `onExit` directly. When any
+value differs from `initial`, Escape opens an "Unsaved changes" confirmation
+with Stay and Discard and leave; cancelling keeps the form, discarding resets
+it and runs `onExit`. The controller also exposes `isDirty()`, `reset()`,
+`requestExit(action)`, `cancelExit()`, `confirmExit()`, `errorOf(field)`,
+`hasError(field)`, `valuesCopy()` and the `exitPending` flag for a custom UI.
+All fields use the same focus model, so Tab and Shift-Tab walk the inputs and
+the submit button and the focus ring follows.
+
 ## Keybindings and the command palette
 
 The runtime owns a per-App command registry. A command is a plain object with
