@@ -51,6 +51,7 @@ functions return data; the runtime turns them into widgets.
 | `TextField`, `Editor` | A single-line field and a multi-line editor, controlled through `value` and `onChange`. |
 | `List`, `Grid`, `TabStrip` | Selectable list, table columns and rows, tabs. |
 | `Progress`, `Loader`, `Log`, `ScrollView` | A progress bar, a spinner frame, a scrolling log and a viewport. |
+| `LogView` | A pager over lines: follow-tail, search with match highlight and next/previous jump, and a wrap toggle. |
 | `Dialog` | A modal on the app's modal stack, opened by `open`. |
 | `Use` | The escape hatch: place a low-level `Widget` in a declarative tree. |
 
@@ -297,6 +298,10 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **workspace** — a `TabsView` beside a sidebar inside a `SplitPane`: arrows
   change tabs, and the divider resizes from the keyboard or a pointer drag.
 
+- **pager** — a `LogView` over a big file (2,000 generated lines without one):
+  follow-tail, a search box whose matches are highlighted and jumped to with
+  `n`/`N`, and a wrap toggle.
+
 - **layout** — a screen made of constraints rather than arithmetic: two rows of
   chrome, a sidebar that is fixed while there is room for it, and a pane that
   takes what is left. Resize the window and every rectangle is resolved again.
@@ -336,6 +341,7 @@ tandem build examples/signup/main.tdm       -o /tmp/signup && /tmp/signup
 tandem build examples/transient/main.tdm    -o /tmp/toast  && /tmp/toast
 tandem build examples/notes/main.tdm        -o /tmp/notes  && /tmp/notes
 tandem build examples/workspace/main.tdm    -o /tmp/workspace && /tmp/workspace
+tandem build examples/pager/main.tdm        -o /tmp/pager && /tmp/pager
 tandem build examples/layout/main.tdm       -o /tmp/layout && /tmp/layout
 tandem build examples/gallery/main.tdm      -o /tmp/gallery && /tmp/gallery
 tandem build examples/live-table/main.tdm   -o /tmp/table  && /tmp/table

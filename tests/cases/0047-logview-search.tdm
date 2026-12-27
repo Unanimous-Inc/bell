@@ -1,0 +1,100 @@
+// LogView search: a query jumps to a matching line, matching rows and text are
+// drawn in the match style, and n / Shift+n walk the matches with wrap-around.
+
+import { createApp, Element, Column, Label, LogView, useState } from "../../src/main.tdm";
+import { Event, EventKind } from "../../src/input.tdm";
+
+fn makeLines(): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < 30; i++) {
+    let text = "row " + (i < 10 ? "0" : "") + String(i);
+    if (i === 3 || i === 11 || i === 25) text += " needle here";
+    out.push(text);
+  }
+  return out;
+}
+
+const all = makeLines();
+
+fn View(): Element {
+  const [label, setLabel] = useState("none");
+  return Column({}, [
+    Label({ text: "match=" + label + ";", size: 1 }),
+    LogView({
+      lines: all,
+      query: "needle",
+      grow: true,
+      onMatchChange: (index: number, count: number): void => {
+        setLabel(String(index + 1) + " of " + String(count));
+      },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 8);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("row 03 needle here"), "the query jumped to the first match: [" + text + "]");
+assert(!text.includes("row 25"), "the view moved off the tail to get there: [" + text + "]");
+
+app.dispatch(Event.makeKey("n", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("match=2 of 3;"), "n reported the second match: [" + text + "]");
+assert(text.includes("row 11 needle here"), "the second match is in view: [" + text + "]");
+
+app.dispatch(Event.makeKey("n", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("match=3 of 3;"), "n reported the third match: [" + text + "]");
+assert(text.includes("row 25 needle here"), "the third match is in view: [" + text + "]");
+
+app.dispatch(Event.makeKey("n", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("match=1 of 3;"), "n wrapped to the first match: [" + text + "]");
+assert(text.includes("row 03 needle here"), "the first match is in view again: [" + text + "]");
+
+app.dispatch(Event.makeKey("n", false, false, true));
+app.paint();
+text = app.screen.text();
+assert(text.includes("match=3 of 3;"), "Shift+n walked back to the last match: [" + text + "]");
+assert(text.includes("row 25 needle here"), "the last match is in view: [" + text + "]");
+
+// A query with no matches reports an empty match list rather than jumping.
+fn Missing(): Element {
+  const [label, setLabel] = useState("none");
+  const [tick, setTick] = useState(0);
+  return Column({
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "r") {
+        setTick(tick + 1);
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Label({ text: "missing=" + label + ";" + String(tick), size: 1 }),
+    LogView({
+      lines: ["alpha", "beta", "gamma"],
+      query: "zzz",
+      grow: true,
+      onMatchChange: (index: number, count: number): void => {
+        setLabel(String(index) + ":" + String(count));
+      },
+    }),
+  ]);
+}
+
+const missing = createApp(Missing, { focusRing: false });
+missing.screen.resize(24, 6);
+missing.paint();
+missing.dispatch(Event.makeKey("n", false, false, false));
+missing.dispatch(Event.makeKey("r", false, false, false));
+missing.paint();
+text = missing.screen.text();
+assert(text.includes("alpha") && text.includes("gamma"), "the lines are still drawn: [" + text + "]");
+assert(text.includes("missing=-1:0;"), "no matches were reported: [" + text + "]");
+
+println("0047-logview-search ok");

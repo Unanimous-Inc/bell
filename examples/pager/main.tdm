@@ -1,0 +1,113 @@
+// A pager over a big file: scrollback with follow-tail, a search box that
+// highlights its matches, jumps between them and a wrap toggle.
+//
+//   tandem build examples/pager/main.tdm -o pager && ./pager [file]
+//
+// Without a file the pager pages 2,000 generated log lines. Up/down and the
+// page keys scroll, Home and End go to the ends, / searches (Escape returns to
+// the log), n and N jump to the next and previous match, w toggles wrapping,
+// f toggles following the tail, q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Row,
+  Label,
+  TextInput,
+  LogView,
+  Event,
+  EventKind,
+  useState,
+  useApp,
+  focusByKey,
+  focusedKeyOf }
+from "bell";
+
+fn loadLines(): string[] {
+  if (argv.length > 0) {
+    let text = "";
+    try {
+      text = fs.readFile(String(argv[0]));
+    } catch (e) {
+      text = "";
+    }
+    if (text !== "") return text.split("\n");
+  }
+  const made: string[] = [];
+  for (let i = 0; i < 2000; i++) {
+    let line = "line " + String(i + 1) + " of a generated log";
+    if (i % 250 === 0) line += " · needle";
+    made.push(line);
+  }
+  return made;
+}
+
+const lines = loadLines();
+
+fn App(): Element {
+  const app = useApp();
+  const [query, setQuery] = useState("");
+  const [state, setState] = useState("following the tail");
+  return Box({
+    title: "bell — pager (" + String(lines.length) + " lines)",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind !== EventKind.Key && event.kind !== EventKind.Text) return false;
+      if (focusedKeyOf(app) === "pager-search") {
+        if (event.kind === EventKind.Key && event.name === "escape") {
+          focusByKey(app, "pager-log");
+          return true;
+        }
+        return false;
+      }
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      if (event.kind === EventKind.Key && event.name === "/") {
+        focusByKey(app, "pager-search");
+        return true;
+      }
+      if (event.kind === EventKind.Text && event.text === "/") {
+        focusByKey(app, "pager-search");
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      Row({ gap: 1, size: 1 }, [
+        Label({ text: "Search" }),
+        TextInput({
+          value: query,
+          placeholder: "text to find",
+          focusKey: "pager-search",
+          grow: true,
+          onChange: (next: string): void => { setQuery(next); },
+        }),
+      ]),
+      LogView({
+        lines: lines,
+        query: query,
+        focusKey: "pager-log",
+        grow: true,
+        onFollowChange: (next: boolean): void => {
+          setState(next ? "following the tail" : "scrolled back");
+        },
+        onMatchChange: (index: number, count: number): void => {
+          if (count === 0) setState("no matches");
+          else setState("match " + String(index + 1) + " of " + String(count));
+        },
+      }),
+      Label({
+        text: state + " · " + String(lines.length) + " lines · / search · n/N jump · w wrap · f follow · q quit",
+        dim: true,
+        size: 1,
+      }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();

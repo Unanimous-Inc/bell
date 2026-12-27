@@ -205,6 +205,16 @@ export fn SplitPane(props?: any, children?: any): Element {
   return make("splitpane", props, children);
 }
 
+// A pager over lines: `lines`, `follow` (keep the tail in view), `wrap` (reflow
+// long lines), `query` (search; matching rows and text are highlighted, `n` /
+// Shift+n jump between matches), `onFollowChange(follow)`,
+// `onMatchChange(index, count)` and `onWindow(start, count)`. The keys are
+// arrows/PageUp/PageDown/space/Home/End, `f` follow, `w` wrap, `n`/`N` next and
+// previous match.
+export fn LogView(props?: any): Element {
+  return make("logview", props, null);
+}
+
 // A dialog on the app's modal stack. `open` controls it; `onClose` sees an
 // escape close.
 export fn Dialog(props?: any, children?: any): Element {

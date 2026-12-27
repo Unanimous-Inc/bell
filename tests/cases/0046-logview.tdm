@@ -1,0 +1,108 @@
+// LogView: follow-tail keeps the newest line in view, scrolling away turns it
+// off until End or f, and w wraps a long line into visual rows.
+
+import { createApp, Element, Column, Label, LogView, useState } from "../../src/main.tdm";
+import { Event, EventKind } from "../../src/input.tdm";
+
+fn initialLines(): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    out.push("line " + (i < 10 ? "0" : "") + String(i));
+  }
+  return out;
+}
+
+fn View(): Element {
+  const [lines, setLines] = useState(initialLines());
+  const [follow, setFollow] = useState(true);
+  const append = (): void => {
+    const next: string[] = [];
+    for (const line of lines) next.push(line);
+    next.push("line " + String(next.length));
+    setLines(next);
+  };
+  return Column({
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "a") {
+        append();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Label({ text: "follow=" + String(follow) + ";", size: 1 }),
+    LogView({
+      lines: lines,
+      follow: follow,
+      grow: true,
+      onFollowChange: (next: boolean): void => { setFollow(next); },
+    }),
+    Label({ text: "hint", size: 1 }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(24, 10);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("follow=true;"), "the view starts following: [" + text + "]");
+assert(text.includes("line 19") && !text.includes("line 00"), "the tail is in view: [" + text + "]");
+
+app.dispatch(Event.makeKey("k", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("follow=false;"), "scrolling up turned following off: [" + text + "]");
+assert(text.includes("line 11"), "the view scrolled up one line: [" + text + "]");
+
+// A new line does not drag the reader back to the tail while following is off.
+app.dispatch(Event.makeKey("a", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("follow=false;"), "following stays off: [" + text + "]");
+assert(!text.includes("line 20"), "the new line did not steal the view: [" + text + "]");
+assert(text.includes("line 11"), "the reader stayed where they were: [" + text + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("follow=true;"), "End follows the tail again: [" + text + "]");
+assert(text.includes("line 20"), "the newest line is at the bottom: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("follow=false;"), "Home leaves the tail: [" + text + "]");
+assert(text.includes("line 00"), "Home shows the first line: [" + text + "]");
+
+app.dispatch(Event.makeKey("f", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("follow=true;") && text.includes("line 20"), "f returns to the tail: [" + text + "]");
+
+// Wrapping reflows a long line into as many visual rows as the width needs.
+fn WrapView(): Element {
+  return Column({}, [
+    Label({ text: "wrap", size: 1 }),
+    LogView({
+      lines: ["short", "abcdefghijklmnopqrstuvwxyz0123456789", "tail"],
+      grow: true,
+    }),
+  ]);
+}
+
+const wrapApp = createApp(WrapView, { focusRing: false });
+wrapApp.screen.resize(16, 7);
+wrapApp.paint();
+text = wrapApp.screen.text();
+assert(text.includes("short") && text.includes("tail"), "the short lines are drawn: [" + text + "]");
+assert(text.includes("abcdefghijklmno"), "the long line starts at the left edge: [" + text + "]");
+assert(!text.includes("456789"), "an unwrapped long line is clipped: [" + text + "]");
+
+wrapApp.dispatch(Event.makeKey("w", false, false, false));
+wrapApp.paint();
+text = wrapApp.screen.text();
+assert(text.includes("abcdefghijklmno"), "the first wrapped segment: [" + text + "]");
+assert(text.includes("456789"), "the rest of the long line is on the following rows: [" + text + "]");
+assert(text.includes("tail"), "the lines after it are still drawn: [" + text + "]");
+
+println("0046-logview ok");
