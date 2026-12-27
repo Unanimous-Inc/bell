@@ -1,0 +1,34 @@
+// Transient UI: notification toasts with severities and an animated activity
+// indicator.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Row,
+  Column,
+  Label,
+  Button,
+  NotificationStack,
+  Activity,
+  notify,
+  useApp }
+from "bell";
+
+fn App(): Element {
+  const app = useApp();
+  return Box({ title: "bell — transient UI", padding: 1 }, [
+    Column({}, [
+      Row({}, [
+        Button({ text: "Saved", onClick: (): void => { notify(app, "Settings saved", "success", 2500); } }),
+        Button({ text: "Warning", onClick: (): void => { notify(app, "Disk almost full", "warning", 4000); } }),
+        Button({ text: "Error", onClick: (): void => { notify(app, "Upload failed", "error", 6000); } }),
+      ]),
+      Activity({ label: "Syncing", progress: 0.4, interval: 100 }),
+      NotificationStack({ maxVisible: 3, dismissKey: "escape" }),
+      Label({ text: "press a button to toast · Escape dismisses the newest", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
