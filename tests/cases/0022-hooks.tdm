@@ -1,0 +1,53 @@
+// Hooks: state re-renders, effects run on mount and clean up, memo caches, and
+// useRef keeps a value without asking for a frame.
+
+import { createApp, Element, Column, Label, useState, useEffect, useMemo, useRef, useApp } from "../../src/main.tdm";
+
+let increment: (() => void) | null = null;
+let renders = 0;
+let mounts = 0;
+let cleanups = 0;
+let memoCalls = 0;
+
+fn View(): Element {
+  const app = useApp();
+  const [count, setCount] = useState(0);
+  const doubled = useMemo(() => {
+    memoCalls++;
+    return count * 2;
+  }, [count]);
+  const stable = useRef("kept");
+  useEffect(() => {
+    mounts++;
+    return () => {
+      cleanups++;
+    };
+  }, []);
+  renders++;
+  increment = (): void => { setCount(count + 1); };
+  return Column({}, [
+    Label({ text: "count=" + String(count) + " doubled=" + String(doubled) }),
+    Label({ text: "ref=" + String(stable.current) + " cols=" + String(app.cols) }),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(40, 8);
+app.paint();
+const first = app.screen.text();
+assert(first.includes("count=0 doubled=0"), "the first render: [" + first + "]");
+assert(first.includes("ref=kept cols=40"), "useRef and useApp: [" + first + "]");
+assert(mounts === 1 && cleanups === 0, "the effect ran once on mount");
+assert(memoCalls === 1 && renders === 1, "one render and one memo call");
+
+const step = increment as () => void;
+step();
+app.paint();
+const second = app.screen.text();
+assert(second.includes("count=1 doubled=2"), "state re-rendered the view: [" + second + "]");
+assert(renders === 2, "the component ran again, got " + String(renders));
+assert(memoCalls === 2, "the memo recomputed for the new count, got " + String(memoCalls));
+assert(mounts === 1 && cleanups === 0, "an effect with [] did not run again");
+assert(second.includes("ref=kept"), "the ref kept its value");
+
+println("0022-hooks ok");
