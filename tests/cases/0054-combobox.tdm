@@ -1,0 +1,73 @@
+// ComboBox: typing filters the options with the match highlighted, Down/Enter
+// pick, Down reopens the list and Escape closes it.
+
+import { createApp, Element, Column, Label, ComboBox, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const options = ["alpha", "beta", "gamma", "delta", "alpine"];
+
+fn View(): Element {
+  const [value, setValue] = useState("");
+  const [picked, setPicked] = useState("");
+  return Column({}, [
+    Label({
+      text: "value=" + value + " picked=" + picked + ";",
+      size: 1,
+    }),
+    ComboBox({
+      options: options,
+      placeholder: "search…",
+      grow: true,
+      onChange: (next: string): void => { setValue(next); },
+      onPick: (next: string): void => { setPicked(next); },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(34, 12);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("▸ alpha"), "the first option starts highlighted: [" + text + "]");
+assert(text.includes("  alpine"), "the other options have no marker: [" + text + "]");
+assert(text.includes("1 of 5 · Enter picks alpha"), "the hint names the active pick: [" + text + "]");
+
+app.dispatch(Event.makeText("al", false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("▸ alpha") && text.includes("  alpine"), "typing filtered to the matches: [" + text + "]");
+assert(!text.includes("beta") && !text.includes("gamma") && !text.includes("delta"), "the other options are gone: [" + text + "]");
+assert(text.includes("1 of 2 · Enter picks alpha"), "the hint counts the matches: [" + text + "]");
+assert(text.includes("value=al picked=;"), "onChange reported the typed text: [" + text + "]");
+
+const cols = app.screen.buf.cols;
+const labelRow = 2;
+const matchedFg = app.screen.buf.fg[labelRow * cols + 2];
+const plainFg = app.screen.buf.fg[labelRow * cols + 4];
+assert(matchedFg !== plainFg, "the matched `al` is styled apart from the rest of the label");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("▸ alpine"), "Down highlighted the second match: [" + text + "]");
+assert(text.includes("2 of 2 · Enter picks alpine"), "the hint followed the highlight: [" + text + "]");
+
+app.dispatch(Event.makeKey("return", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("value=alpine picked=alpine;"), "Enter picked the highlighted row: [" + text + "]");
+assert(text.includes("alpine") && !text.includes("1 of 1"), "the list closed after the pick: [" + text + "]");
+assert(text.includes("list closed · Down opens it"), "the closed hint invites Down: [" + text + "]");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("▸ alpine"), "Down reopened the list on the picked value: [" + text + "]");
+assert(text.includes("1 of 1 · Enter picks alpine"), "the reopened list filters by the field: [" + text + "]");
+
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("list closed · Down opens it"), "Escape closed the list: [" + text + "]");
+assert(!text.includes("Enter picks"), "no pick hint while closed: [" + text + "]");
+print("0054-combobox ok");
