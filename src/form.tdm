@@ -1,0 +1,248 @@
+// Declarative forms: one controller tracks field values, per-field errors,
+// touched state and dirty tracking; FormField renders a labelled TextInput
+// with its error inline; Form wraps the fields, submits only when valid, and
+// asks before leaving a screen that has unsaved changes.
+
+import { Element, Row, Column, Label, TextInput, Button, Dialog } from "./element.tdm";
+import { EventKind } from "./input.tdm";
+import { component, useApp, useRef, useState } from "./declarative.tdm";
+
+fn copyMap(source: any): any {
+  const out: any = {};
+  if (source === undefined || source === null) return out;
+  for (const key in source) out[key] = source[key];
+  return out;
+}
+
+export class FormState {
+  initial: any = {};
+  values: any = {};
+  errors: any = {};
+  touched: any = {};
+  validators: any = {};
+  dirtyFlag: boolean = false;
+  submitted: boolean = false;
+  exitPending: boolean = false;
+  pendingExit: fn | null = null;
+  notify: (() => void) | null = null;
+
+  constructor(initial: any, validators: any) {
+    this.initial = copyMap(initial);
+    this.values = copyMap(initial);
+    this.validators = validators ?? {};
+  }
+
+  setValidators(validators: any): void {
+    this.validators = validators ?? {};
+  }
+
+  get(field: string): string {
+    const value = this.values[field];
+    if (value === undefined || value === null) return "";
+    return String(value);
+  }
+
+  errorOf(field: string): string {
+    const error = this.errors[field];
+    if (error === undefined || error === null) return "";
+    return String(error);
+  }
+
+  hasError(field: string): boolean {
+    return this.errorOf(field) !== "";
+  }
+
+  validateField(field: string): boolean {
+    const rule = this.validators[field];
+    let error = "";
+    if (rule !== undefined && rule !== null) {
+      const found: any = (rule as fn)(this.get(field), this.values);
+      if (found !== undefined && found !== null) error = String(found);
+    }
+    this.errors[field] = error;
+    return error === "";
+  }
+
+  validateAll(): boolean {
+    let ok = true;
+    for (const field in this.initial) {
+      if (!this.validateField(field)) ok = false;
+    }
+    return ok;
+  }
+
+  refreshDirty(): void {
+    let dirty = false;
+    for (const field in this.initial) {
+      const now = this.get(field);
+      const start = this.initial[field];
+      const was = start === undefined || start === null ? "" : String(start);
+      if (now !== was) dirty = true;
+    }
+    this.dirtyFlag = dirty;
+  }
+
+  set(field: string, value: string): void {
+    this.values[field] = value;
+    this.touched[field] = true;
+    this.refreshDirty();
+    if (this.submitted || this.touched[field] === true) this.validateField(field);
+    this.changed();
+  }
+
+  isDirty(): boolean {
+    return this.dirtyFlag;
+  }
+
+  valuesCopy(): any {
+    return copyMap(this.values);
+  }
+
+  // Runs the validator set and calls `callback` only when every field is
+  // valid; answers true when the form submitted.
+  submit(callback: fn | null): boolean {
+    this.submitted = true;
+    for (const field in this.initial) this.touched[field] = true;
+    const ok = this.validateAll();
+    this.changed();
+    if (ok && callback !== null) callback(this.valuesCopy());
+    return ok;
+  }
+
+  reset(): void {
+    this.values = copyMap(this.initial);
+    this.errors = {};
+    this.touched = {};
+    this.dirtyFlag = false;
+    this.submitted = false;
+    this.exitPending = false;
+    this.pendingExit = null;
+    this.changed();
+  }
+
+  // Leaves at once when clean; when dirty, opens the confirmation and waits.
+  requestExit(action: fn | null): boolean {
+    if (!this.dirtyFlag) {
+      if (action !== null) action();
+      return true;
+    }
+    this.pendingExit = action;
+    this.exitPending = true;
+    this.changed();
+    return false;
+  }
+
+  cancelExit(): void {
+    this.exitPending = false;
+    this.pendingExit = null;
+    this.changed();
+  }
+
+  confirmExit(): void {
+    const action = this.pendingExit;
+    this.reset();
+    if (action !== null) action();
+  }
+
+  changed(): void {
+    const cb = this.notify;
+    if (cb !== null) cb();
+  }
+}
+
+export fn useForm(options: any): FormState {
+  const ref = useRef<any>(null);
+  if (ref.current === null) {
+    const initial = options !== undefined && options !== null && options.initial !== undefined ? options.initial : {};
+    const validators = options !== undefined && options !== null && options.validate !== undefined ? options.validate : {};
+    ref.current = new FormState(initial, validators);
+  }
+  const form = ref.current as FormState;
+  const validators = options !== undefined && options !== null && options.validate !== undefined ? options.validate : {};
+  form.setValidators(validators);
+  const [version, setVersion] = useState(0);
+  form.notify = (): void => { setVersion(version + 1); };
+  return form;
+}
+
+fn FormFieldBody(props: any): Element {
+  const app = useApp();
+  const form = props.form as FormState;
+  const name = String(props.name ?? "");
+  const value = form.get(name);
+  const touched = form.touched[name] === true || form.submitted;
+  const error = form.errorOf(name);
+  const showError = touched && error !== "";
+  const label = props.label !== undefined && props.label !== null ? String(props.label) : name;
+  const focusKey = props.focusKey !== undefined && props.focusKey !== null ? String(props.focusKey) : "field-" + name;
+  const message = showError ? "  ⚠ " + error : "";
+  return Row({ gap: 1 }, [
+    Label({ text: label + " " }),
+    TextInput({
+      focusKey: focusKey,
+      value: value,
+      placeholder: props.placeholder !== undefined && props.placeholder !== null ? String(props.placeholder) : "",
+      grow: true,
+      onChange: (next: string): void => { form.set(name, next); },
+    }),
+    Label({ text: message, fg: showError ? app.theme.error.fg : undefined, bold: showError }),
+  ]);
+}
+
+export const FormField: fn = component(FormFieldBody);
+
+fn FormBody(props: any): Element {
+  const form = props.form as FormState;
+  const children: Element[] = [];
+  const rawChildren = props.children;
+  if (rawChildren !== undefined && rawChildren !== null) {
+    if (Array.isArray(rawChildren)) {
+      for (const child of rawChildren as any[]) children.push(child as Element);
+    } else {
+      children.push(rawChildren as Element);
+    }
+  }
+  const submitCallback = props.onSubmit !== undefined && props.onSubmit !== null ? (props.onSubmit as fn) : null;
+  const submitLabel = props.submitLabel !== undefined && props.submitLabel !== null ? String(props.submitLabel) : "Submit";
+  children.push(Row({ gap: 1 }, [
+    Button({
+      focusKey: props.submitFocusKey !== undefined && props.submitFocusKey !== null ? String(props.submitFocusKey) : "form-submit",
+      text: submitLabel,
+      onClick: (): void => { form.submit(submitCallback); },
+    }),
+  ]));
+
+  if (form.exitPending) {
+    children.push(Dialog({
+      open: true,
+      title: "Unsaved changes",
+      width: 54,
+      height: 9,
+      onClose: (): void => { form.cancelExit(); },
+    }, [
+      Column({}, [
+        Label({ text: "You have unsaved changes. Leave without saving?" }),
+        Row({ gap: 1 }, [
+          Button({ focusKey: "form-stay", text: "Stay", onClick: (): void => { form.cancelExit(); } }),
+          Button({ focusKey: "form-discard", text: "Discard and leave", onClick: (): void => { form.confirmExit(); } }),
+        ]),
+      ]),
+    ]));
+  }
+
+  let onKey: fn | null = null;
+  if (props.onExit !== undefined && props.onExit !== null) {
+    const exit = props.onExit as fn;
+    onKey = (event: any): boolean => {
+      const ev = event as any;
+      if (ev.kind === EventKind.Key && ev.name === "escape" && !ev.ctrl && !ev.alt) {
+        form.requestExit(exit);
+        return true;
+      }
+      return false;
+    };
+  }
+  return Column({ onKey: onKey, gap: 1 }, children);
+}
+
+export const Form: fn = component(FormBody);
