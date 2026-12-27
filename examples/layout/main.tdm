@@ -5,103 +5,77 @@
 //   tandem build examples/layout/main.tdm -o layout && ./layout
 //
 // Resize the window: every rectangle is resolved again from the new size, and
-// nothing in this file computes how wide anything is.
+// nothing in this file computes how wide anything is. Up and down move the
+// sidebar selection, q quits.
 
 import {
-  App,
-  Rect,
-  Style,
-  Text,
-  Panel,
-  Stack,
-  Divider,
-  Spacer,
-  Axis,
-  Align,
-  Edges,
-  fixed,
-  flex,
-  rgb,
-  ansi,
-  ATTR_BOLD,
-  clip }
+  createApp,
+  Element,
+  Box,
+  Column,
+  Row,
+  Label,
+  Rule,
+  Event,
+  EventKind,
+  useState,
+  useApp }
 from "bell";
 
-const app = new App({ mouse: false });
-
-const title = new Text("pannier — a layout", Style.make(rgb(255, 255, 255), -1, ATTR_BOLD));
-const status = new Text("", Style.make(ansi(245), -1));
-const help = new Text("resize me · q quits", Style.make(ansi(240), -1));
-
-const prose = new Text(
-  "Every rectangle here came out of a constraint: two rows of chrome, a sidebar " + "that is fixed while there is room for it, and a pane that takes what is left. " + "The wrapping, the borders and the alignment are the widgets' business, and " + "resizing the terminal only changes the numbers that go in.",
-  Style.make(ansi(250), -1),
-);
-const mainPanel = new Panel(prose);
-mainPanel.title = "layout";
-mainPanel.borderStyle = Style.make(ansi(111), -1);
-mainPanel.padded = Edges.symmetric(1, 1);
-mainPanel.fillStyle = Style.make(-1, ansi(234));
-
-const sidebar = new Stack(Axis.Column);
 const labels: string[] = ["Overview", "Collections", "Queue", "Sources", "Settings"];
-const rows: Text[] = [];
-for (const label of labels) {
-  const row = new Text("  " + label, Style.make(ansi(252), -1));
-  rows.push(row);
-  sidebar.add(row, fixed(1));
-}
-sidebar.add(new Spacer(), flex());
 
-const sidebarPanel = new Panel(sidebar);
-sidebarPanel.title = "pannier";
-sidebarPanel.borderStyle = Style.make(ansi(111), -1);
+const prose: string = "Every rectangle here came out of a constraint: two rows of chrome, a sidebar that is fixed while there is room for it, and a pane that takes what is left. The wrapping, the borders and the alignment are the widgets' business, and resizing the terminal only changes the numbers that go in.";
 
-const body = new Stack(Axis.Row);
-body.add(sidebarPanel, fixed(20));
-body.add(mainPanel, flex());
-
-const page = new Stack(Axis.Column);
-page.add(title, fixed(1));
-page.add(status, fixed(1));
-page.add(body, flex());
-page.add(new Divider(Style.make(ansi(238), -1)), fixed(1));
-page.add(help, fixed(1));
-
-let selected = 0;
-
-app.onFrame = (a: App): void => {
-  const narrow = a.cols < 60;
+fn App(): Element {
+  const app = useApp();
+  const [selected, setSelected] = useState(0);
+  const narrow = app.cols < 60;
+  const rows: Element[] = [];
+  for (let i = 0; i < labels.length; i++) {
+    rows.push(Label({
+      key: labels[i],
+      text: (i === selected ? "▸ " : "  ") + labels[i],
+      bold: i === selected,
+      size: 1,
+    }));
+  }
+  const body: Element[] = [];
   // The only rule that changes with the size: below sixty columns the sidebar
   // takes nothing and the main pane has the screen.
-  body.sizes[0] = narrow ? fixed(0) : fixed(20);
-  for (let i = 0; i < rows.length; i++) {
-    rows[i].style = i === selected ? Style.make(ansi(236), ansi(111), ATTR_BOLD) : Style.make(ansi(252), -1);
+  if (!narrow) {
+    body.push(Box({ title: "pannier", size: 20 }, [Column({}, rows)]));
   }
-  prose.text = "size " + String(a.cols) + "x" + String(a.rows) + "   sidebar " + (narrow ? "hidden" : "20") + "   frame " + a.lastFrameMs.toFixed(2) + "ms   bytes " + String(a.lastBytes) + "\n\n" + PROSE;
-  page.layout(new Rect(0, 0, a.cols, a.rows));
-  page.render(a.screen.buf);
-};
+  body.push(Box({ title: "layout", grow: true, padding: 1, fill: true }, [
+    Label({ text: prose, wrap: true }),
+  ]));
+  return Column({
+    onKey: (event: Event): boolean => {
+      if (event.kind !== EventKind.Key) return false;
+      if (event.name === "q") {
+        app.quit();
+        return true;
+      }
+      if (event.name === "down" || event.name === "j") {
+        setSelected(Math.min(labels.length - 1, selected + 1));
+        return true;
+      }
+      if (event.name === "up" || event.name === "k") {
+        setSelected(Math.max(0, selected - 1));
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Label({ text: "pannier — a layout", bold: true, size: 1 }),
+    Label({
+      text: "size " + String(app.cols) + "x" + String(app.rows) + "   sidebar " + (narrow ? "hidden" : "20") + "   selected " + labels[selected],
+      dim: true,
+      size: 1,
+    }),
+    Row({ grow: true }, body),
+    Rule({}),
+    Label({ text: "up/down selects · resize me · q quits", dim: true, size: 1 }),
+  ]);
+}
 
-const PROSE: string = "Every rectangle here came out of a constraint: two rows of chrome, a sidebar " + "that is fixed while there is room for it, and a pane that takes what is left. " + "The wrapping, the borders and the alignment are the widgets' business, and " + "resizing the terminal only changes the numbers that go in.";
-
-app.onKey = (a: App, event: any): boolean => {
-  if (event.name === "q") {
-    a.quit();
-    return true;
-  }
-  const name: string = String(event.name);
-  if (name === "down" || name === "j") {
-    selected = Math.min(labels.length - 1, selected + 1);
-    a.requestFrame();
-    return true;
-  }
-  if (name === "up" || name === "k") {
-    selected = Math.max(0, selected - 1);
-    a.requestFrame();
-    return true;
-  }
-  return false;
-};
-
-app.run();
+createApp(App, { mouse: false }).run();
