@@ -1,0 +1,24 @@
+// A small animator hook: a frame counter and the tick that advances it.
+//
+// With `auto` on, an app interval drives the tick (the loop waits on the
+// terminal and fires the timer); with `auto` off, the caller gets the tick and
+// drives every frame, which is what headless tests do.
+
+import { useApp, useRef, useState, useEffect } from "./declarative.tdm";
+
+export fn useAnimator(intervalMs: number = 120, auto: boolean = true): any {
+  const app = useApp();
+  const state = useRef<any>({ frame: 0 });
+  const [frame, setFrame] = useState(0);
+  const tick = (): void => {
+    const next = (state.current.frame as number) + 1;
+    state.current.frame = next;
+    setFrame(next);
+  };
+  useEffect((): fn => {
+    if (!auto) return (): void => {};
+    const id = app.setInterval(tick, Math.max(1, Math.floor(intervalMs)));
+    return (): void => { app.clearTimer(id); };
+  }, [intervalMs, auto]);
+  return { frame: frame, tick: tick };
+}
