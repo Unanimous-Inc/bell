@@ -553,6 +553,42 @@ MarkdownView({ markdown: readme, grow: true })
   reflowed when the rectangle's width changes. There is no wrap key (`w` is
   ignored); `follow` is off unless asked for, so a document opens at its top.
 
+## A tree view
+
+`TreeView` draws expandable nodes over the pager's windowed rows:
+
+```tandem
+TreeView({
+  nodes: roots,
+  selected: selectedKey,
+  expanded: openKeys,
+  loadChildren: childrenOf,
+  grow: true,
+  onSelect: (key: string): void => setSelectedKey(key),
+  onToggle: (key: string, open: boolean): void => setExpanded(next),
+})
+```
+
+- **Items.** `nodes` is an array of `{ key, label, hasChildren }` objects (or
+  `TreeItem`s). A node with children shows `▸` while closed and `▾` while open;
+  a leaf shows two spaces. Depth draws an indent guide — two cells (`│ `) per
+  level — before the marker, with the label after it.
+- **Lazy children.** Nothing is asked for a node until it is expanded for the
+  first time, when `loadChildren(key)` returns its child items (an array,
+  possibly empty). The answer is cached by key, so collapsing and reopening a
+  node does not call the loader again.
+- **Selection.** `selected` is the selected key; the selected row carries the
+  selection style across the whole width and the window scrolls to keep it
+  visible, with the scrollbar on the right edge. `onSelect(key)` reports a
+  move. `expanded` lists the open keys and `onToggle(key, open)` reports a
+  toggle; both are props the caller controls, as in the other widgets.
+- **Keys.** Up/Down (and k/j), PageUp/PageDown, Home/End move the selection.
+  Right/l expands a closed node and on an open node steps into its first
+  child; Left/h collapses an open node and on a closed or leaf row jumps to
+  the parent row; Return and space toggle the selected node. A click selects
+  the row and a click on the marker toggles it. `onWindow(start, count)` reports
+  the visible window.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks
