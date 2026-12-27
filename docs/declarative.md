@@ -54,7 +54,7 @@ three plausible spellings are:
 
 This branch takes (3). The functions are named from a small vocabulary of
 primitives — `Box`, `Row`, `Column`, `Label`, `Button`, `TextField`, `TextInput`,
-`Editor`, `List`, `KeyedList`, `Grid`, `TabStrip`, `Progress`, `Loader`, `Log`,
+`Editor`, `List`, `KeyedList`, `DataTable`, `Grid`, `TabStrip`, `Progress`, `Loader`, `Log`,
 `ScrollView`, `Rule`, `Gap`, `Dialog` — and return an `Element` holding a tag,
 props and children.
 `children` may be one element, an array, or an array with nested arrays and
@@ -180,7 +180,8 @@ Handlers are props, never module globals:
 | `onChange(value)` | `TextField`, `TextInput` and `Editor` edits (`onchange` is accepted too). |
 | `onSubmit(value)` | return in a `TextField` or `TextInput` (`onsubmit` is accepted too). |
 | `onSelect(index)`, `onActivate(index)`, `onSort(column, ascending)` | `List`, `Grid` and `TabStrip` selection and activation. |
-| `onSelect(key)`, `onActivate(key)` | `KeyedList` selection and return/click activation, by stable key. |
+| `onSelect(key)`, `onActivate(key)` | `KeyedList` and `DataTable` selection and return/click activation, by stable key. |
+| `onSort(column, ascending)` | a `DataTable` header click or `s`: the column asked for and its direction. |
 | `onScroll(offset)` | a `ScrollView` viewport moved. |
 | `onClose()` | `Dialog` closed by escape or its callback. |
 
@@ -217,6 +218,42 @@ the wheel and a click all go through the widget's one selection path, which
 scrolls the selected row back into view. Only the viewport rows are drawn, and
 a slim scrollbar appears when the rows overflow the rectangle. `onSelect` gets
 the new key on every movement; `onActivate` gets the key on return or a click.
+
+## A keyed table
+
+`DataTable({ columns, rows, keys, widths, aligns, selected, sortColumn,
+ascending, size, onSelect, onActivate, onSort })` sits on top of the keyed list:
+`rows` are arrays of cell strings, `keys` is parallel to the rows, and the
+selection is a row key, so a sort that reorders rows keeps the same row
+selected and scrolls it into view.
+
+```tandem
+DataTable({
+  columns: ["Player", "Score", "Time"],
+  rows: rows,
+  keys: rowKeys,
+  widths: [12, 8, 8],
+  aligns: ["left", "right", "right"],
+  selected: selectedKey,
+  sortColumn: sort,
+  ascending: asc,
+  size: 8,
+  onSelect: (key: string): void => setSelectedKey(key),
+  onSort: (column: number, ascending: boolean): void => {
+    setSort(column);
+    setAsc(ascending);
+  },
+})
+```
+
+The header is two fixed rows (labels and a rule) and stays put while only the
+body scrolls by arrows, `j`/`k`, page keys, home/end, the wheel or a click.
+`widths` gives fixed column widths, with `0` or a missing entry sharing what is
+left; `aligns` picks `left`, `center` or `right` per column. The caller owns
+the sort: clicking a column header (or pressing `s`) calls `onSort` with the
+column and direction, toggling direction on the same column, and the widget
+draws `▲`/`▼` when `sortColumn` and `ascending` say so. `onSelect(key)` fires
+on selection movement and `onActivate(key)` on return or a row click.
 
 ## A single-line text input
 
