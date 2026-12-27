@@ -1,0 +1,85 @@
+// Focus model: Tab and Shift-Tab walk focusables in tree order, Enter
+// activates a focused element, focusByKey moves the focus, a click focuses the
+// widget under the pointer, and a ring is drawn around the focused element.
+
+import { createApp, Element, Box, Column, Label, Button, TextInput, useState, focusByKey, focusedKeyOf } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const acts: string[] = [];
+
+fn View(): Element {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  return Box({ border: false, padding: 1 }, [
+    Column({ gap: 1 }, [
+      TextInput({
+        focusKey: "name",
+        value: name,
+        placeholder: "name",
+        size: 1,
+        onChange: (v: string): void => { setName(v); },
+      }),
+      TextInput({
+        focusKey: "email",
+        value: email,
+        placeholder: "email",
+        size: 1,
+        onChange: (v: string): void => { setEmail(v); },
+      }),
+      Box({
+        focusKey: "bump",
+        focusable: true,
+        border: false,
+        size: 1,
+        onActivate: (): void => { acts.push("bump"); },
+      }, [Label({ text: "bump" })]),
+      Button({
+        focusKey: "go",
+        text: "Go",
+        onClick: (): void => { acts.push("go"); },
+      }),
+    ]),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(40, 14);
+app.paint();
+let text = app.screen.text();
+assert(focusedKeyOf(app) === "name", "the first focusable starts focused, got [" + focusedKeyOf(app) + "]");
+assert(text.includes("┌") && text.includes("┐"), "the focus ring is drawn around the focused element: [" + text + "]");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+app.paint();
+assert(focusedKeyOf(app) === "email", "Tab moved to email, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "bump", "Tab moved to the focusable box, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "go", "Tab moved to the button, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "name", "Tab wraps to the first focusable, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeKey("tab", false, false, true));
+assert(focusedKeyOf(app) === "go", "Shift-Tab wraps backwards to the last focusable, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeKey("tab", false, false, true));
+assert(focusedKeyOf(app) === "bump", "Shift-Tab moves backwards, got [" + focusedKeyOf(app) + "]");
+
+app.dispatch(Event.makeKey("return", false, false, false));
+app.paint();
+assert(acts.length === 1 && acts[0] === "bump", "Enter activated the focused box, got " + String(acts.length));
+
+assert(focusByKey(app, "go"), "focusByKey found the button");
+app.paint();
+assert(focusedKeyOf(app) === "go", "focusByKey moved the focus");
+app.dispatch(Event.makeKey("return", false, false, false));
+assert(acts.length === 2 && acts[1] === "go", "Enter activated the focused button");
+assert(!focusByKey(app, "missing"), "focusByKey reports an unknown key");
+assert(focusedKeyOf(app) === "go", "a failed focusByKey leaves the focus alone");
+
+app.dispatch(Event.makeMouse(5, 2, 0, "press", 0));
+app.paint();
+assert(focusedKeyOf(app) === "email", "clicking the email field focused it, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeText("x", false, false));
+app.paint();
+assert(app.screen.text().includes("x"), "the clicked field now takes typing: [" + app.screen.text() + "]");
+
+println("0029-focus ok");

@@ -24,6 +24,9 @@ it gets its own hook frame.
 | `Progress`, `Loader`, `Log`, `ScrollView` | `value`/`label`, `label`/`frame`, `lines`/`limit`, `contentRows`/`offset`/`onScroll`. |
 | `Dialog` | `open`, `title`, `width`, `height`, `onClose`, children on the app's modal stack. |
 | `Use` | `widget` — put a low-level `Widget` in the tree. |
+| focus props | `focusKey` names a focusable element; `focusable: true/false` opts any element in or out; `onActivate` runs on Enter for a non-widget focusable. Tab and Shift-Tab cycle in tree order, Enter activates, a click focuses the deepest focusable, and a focus ring is drawn in `theme.borderFocused`. `createApp(App, { focusRing: false })` turns the ring off. |
+| `focusByKey(app, key)` | Move the focus to the focusable named by `focusKey`; `false` when no such focusable exists. |
+| `focusedKeyOf(app)` | The current focus key, or `""` when nothing is focused. |
 | `useState(initial)` | `[value, setValue]`; re-renders on a new value. |
 | `useEffect(effect, deps?)` | Runs after the commit; deps control reruns; a returned function is the cleanup. |
 | `useMemo(compute, deps)` | Cached value until a dep changes. |
@@ -127,7 +130,8 @@ A widget has a `rect`, a `margin`, `measure(maxW, maxH)` answering `[w, h]`,
 | `Toast(text, style?, ttl?)` | `app.toast(text, ms?)`; sits in a corner, expires on its own, takes no input. |
 | `FocusArea(children)` | A vertical stack a modal can walk its ring over. |
 | `Theme` | `Theme.dark()`, `Theme.light()`, `Theme.mono()`, `Theme.vivid()`; fields `text`, `dim`, `heading`, `border`, `borderFocused`, `title`, `selection`, `header`, `accent`, `success`, `warning`, `error`, `placeholder`, `surface`. |
-| `FocusRing(items)` | `set(items)`, `next()`, `prev()`, `focus(widget)`, `current`, `size`, `handle(event)` (tab/shift-tab only). |
+| `FocusRing(items)` | `set(items)`, `next()`, `prev()`, `focus(widget)`, `clear()`, `current`, `size`, `handle(event)` (tab/shift-tab only). |
+| `drawFocusRing(buf, rect, style)` | Draw the border `style` around `rect` grown by one cell when the outer rectangle fits in the buffer. |
 
 `App` also has `root` (a screen the loop lays out and renders for you),
 `focus` (the ring over `leavesOf(root)`), `openModal`, `closeModal`, `modal`,

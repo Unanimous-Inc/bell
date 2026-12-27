@@ -263,11 +263,16 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
   arrows and the wheel move the selection, and the selected key survives a
   reorder or filter.
 
+- **profile** — a focusable form: Tab and Shift-Tab walk the two `TextInput`s,
+  a `KeyedList` and a `Button`, Enter activates, and the focus ring follows the
+  focused element.
+
 Eight programs that exercise the widgets and the low-level API directly:
 
 
 ```sh
 tandem build examples/search/main.tdm       -o /tmp/search && /tmp/search
+tandem build examples/profile/main.tdm      -o /tmp/profile && /tmp/profile
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
 tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
 tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files

@@ -1,0 +1,68 @@
+// A small form whose fields, role list and button are walked with Tab.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Row,
+  Column,
+  Label,
+  TextInput,
+  KeyedList,
+  Button,
+  useState }
+from "bell";
+
+const roles = ["owner", "editor", "viewer"];
+const roleLabels = ["Owner — can change everything", "Editor — can edit content", "Viewer — can read only"];
+
+fn App(): Element {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("editor");
+  const [saved, setSaved] = useState(false);
+  return Box({ title: "bell — profile", padding: 1 }, [
+    Column({ gap: 1 }, [
+      Row({ gap: 1 }, [
+        Label({ text: "Name" }),
+        TextInput({
+          focusKey: "name",
+          value: name,
+          placeholder: "your name",
+          grow: true,
+          onChange: (v: string): void => { setName(v); },
+        }),
+      ]),
+      Row({ gap: 1 }, [
+        Label({ text: "Email" }),
+        TextInput({
+          focusKey: "email",
+          value: email,
+          placeholder: "you@example.com",
+          grow: true,
+          onChange: (v: string): void => { setEmail(v); },
+        }),
+      ]),
+      Label({ text: "Role" }),
+      KeyedList({
+        focusKey: "role",
+        keys: roles,
+        items: roleLabels,
+        selected: role,
+        size: 3,
+        onSelect: (key: string): void => { setRole(key); },
+      }),
+      Row({ gap: 1 }, [
+        Button({
+          focusKey: "save",
+          text: "Save profile",
+          onClick: (): void => { setSaved(true); },
+        }),
+        saved ? Label({ text: "saved " + name + " <" + email + "> as " + role }) : Label({ text: "", dim: true }),
+      ]),
+      Label({ text: "Tab and Shift-Tab move the focus; Enter activates a button", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
