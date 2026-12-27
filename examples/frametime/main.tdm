@@ -10,7 +10,7 @@
 // Under a loaded box the numbers move with the load; that is what the load
 // average in the printout is for.
 
-import { App, Theme, Panel, Stack, Spinner, ProgressBar, Text, Event, EventKind, Axis, Edges, fixed, flex } from "../../src/main.tdm";
+import { App, Theme, Panel, Stack, Spinner, ProgressBar, Text, Event, EventKind, Axis, Edges, fixed, flex } from "bell";
 
 const total = argv.length > 0 ? parseInt(String(argv[0]), 10) : 300;
 
