@@ -1,0 +1,101 @@
+// TreeView: expand and collapse with the keyboard, children loaded lazily on
+// first expand (and cached after), indent guides and a selected row.
+
+import { createApp, Element, Column, Label, TreeView, TreeItem, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+let loads = 0;
+
+const rootNodes: TreeItem[] = [
+  new TreeItem("src", "src", true),
+  new TreeItem("README", "README.md", false),
+];
+
+fn childrenOf(key: string): any[] {
+  loads++;
+  if (key === "src") return [new TreeItem("main", "main.tdm", false), new TreeItem("ui", "ui", true)];
+  if (key === "ui") return [new TreeItem("button", "button.tdm", false)];
+  return [];
+}
+
+fn View(): Element {
+  const [selected, setSelected] = useState("src");
+  const [expanded, setExpanded] = useState([]);
+  const onToggle = (key: string, open: boolean): void => {
+    const next: string[] = [];
+    for (const old of expanded) {
+      if (old !== key) next.push(old);
+    }
+    if (open) next.push(key);
+    setExpanded(next);
+  };
+  return Column({}, [
+    Label({
+      text: "sel=" + selected + " exp=[" + expanded.join(",") + "] loads=" + String(loads) + ";",
+      size: 1,
+    }),
+    TreeView({
+      nodes: rootNodes,
+      selected: selected,
+      expanded: expanded,
+      loadChildren: childrenOf,
+      grow: true,
+      onSelect: (key: string): void => { setSelected(key); },
+      onToggle: onToggle,
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 10);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("▸ src"), "the root starts collapsed: [" + text + "]");
+assert(text.includes("  README.md"), "a leaf draws no marker: [" + text + "]");
+assert(text.includes("loads=0;"), "no children were loaded before expanding: [" + text + "]");
+
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("▾ src"), "Right expanded the node: [" + text + "]");
+assert(text.includes("exp=[src]"), "the toggle reported the open key: [" + text + "]");
+assert(text.includes("loads=1;"), "the children were loaded once: [" + text + "]");
+assert(text.includes("│   main.tdm"), "a child is indented under its parent: [" + text + "]");
+assert(text.includes("│ ▸ ui"), "a nested branch starts collapsed: [" + text + "]");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+assert(app.screen.text().includes("sel=main"), "Down moved to the first child: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+assert(app.screen.text().includes("sel=ui"), "Down moved to the nested branch: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("▾ ui"), "Right expanded the nested branch: [" + text + "]");
+assert(text.includes("loads=2;"), "the second loader ran once: [" + text + "]");
+assert(text.includes("│ │   button.tdm"), "the grandchild has two guides: [" + text + "]");
+
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+assert(app.screen.text().includes("sel=button"), "Right on an open node stepped into its child: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("left", false, false, false));
+app.paint();
+assert(app.screen.text().includes("sel=ui"), "Left on a leaf went to the parent row: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("left", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(!text.includes("button.tdm"), "Left collapsed the open node: [" + text + "]");
+assert(text.includes("exp=[src]"), "the collapse was reported: [" + text + "]");
+assert(text.includes("loads=2;"), "collapsing does not load anything: [" + text + "]");
+
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("button.tdm"), "reopening shows the cached children: [" + text + "]");
+assert(text.includes("loads=2;"), "the loader was not called a second time: [" + text + "]");
+
+println("0052-treeview ok");

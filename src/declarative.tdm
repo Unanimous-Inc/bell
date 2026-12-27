@@ -31,6 +31,7 @@ import { SplitPaneView } from "./splitpane.tdm";
 import { LogViewWidget } from "./logview.tdm";
 import { DiffViewWidget } from "./diffview.tdm";
 import { MarkdownViewWidget } from "./markdownview.tdm";
+import { TreeViewWidget } from "./treeview.tdm";
 import { ProgressBar, Spinner } from "./progress.tdm";
 import { LogPane, LogLine } from "./logpane.tdm";
 import { Scroll } from "./scroll.tdm";
@@ -476,6 +477,10 @@ class Runtime {
       node.widget = new MarkdownViewWidget();
       return;
     }
+    if (tag === "treeview") {
+      node.widget = new TreeViewWidget();
+      return;
+    }
     if (tag === "progress") {
       node.widget = new ProgressBar();
       return;
@@ -794,6 +799,18 @@ class Runtime {
         : p.text !== undefined && p.text !== null ? str(p.text, "") : "";
       view.setMarkdown(text);
       if (p.follow !== undefined && p.follow !== null) view.setFollow(p.follow === true);
+      return;
+    }
+    if (tag === "treeview") {
+      const view = node.widget as TreeViewWidget;
+      view.theme = theme;
+      view.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      view.onToggle = p.onToggle !== undefined && p.onToggle !== null ? (p.onToggle as fn) : null;
+      view.onWindow = p.onWindow !== undefined && p.onWindow !== null ? (p.onWindow as fn) : null;
+      view.loadChildren = p.loadChildren !== undefined && p.loadChildren !== null ? (p.loadChildren as fn) : null;
+      if (p.nodes !== undefined && p.nodes !== null) view.setNodes(p.nodes as any[]);
+      if (p.expanded !== undefined && p.expanded !== null) view.setExpanded(p.expanded as any[]);
+      if (p.selected !== undefined && p.selected !== null) view.setSelected(str(p.selected, ""));
       return;
     }
     if (tag === "progress") {

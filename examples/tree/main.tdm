@@ -1,0 +1,96 @@
+// A directory tree: folders expand on demand, files are leaves, and the keys
+// walk, expand and collapse the tree.
+//
+//   tandem build examples/tree/main.tdm -o tree && ./tree [start-dir]
+//
+// Right/l expands a folder (its entries are read the first time), Left/h
+// collapses it or goes to the parent, Return and space toggle, Up/Down and the
+// page keys move, Home/End go to the ends, q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  TreeView,
+  TreeItem,
+  Event,
+  EventKind,
+  useState,
+  useApp }
+from "bell";
+
+fn directoryItems(path: string): any[] {
+  const out: any[] = [];
+  let names: string[] = [];
+  try {
+    names = fs.readdir(path);
+  } catch (e) {
+    names = [];
+  }
+  names.sort((a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0);
+  for (const name of names) {
+    const full = path === "/" ? "/" + name : path + "/" + name;
+    let isDir = false;
+    try {
+      const st: any = fs.stat(full);
+      isDir = st.isDirectory === true;
+    } catch (e) {
+      isDir = false;
+    }
+    out.push(new TreeItem(full, isDir ? name + "/" : name, isDir));
+  }
+  return out;
+}
+
+const startPath = argv.length > 0 ? String(argv[0]) : os.cwd();
+const roots = directoryItems(startPath);
+
+fn loadChildren(key: string): any[] {
+  return directoryItems(key);
+}
+
+fn App(): Element {
+  const app = useApp();
+  const [selected, setSelected] = useState("");
+  const [expanded, setExpanded] = useState([]);
+  const [status, setStatus] = useState("Right expands a folder · Left collapses or goes up · q quits");
+  return Box({
+    title: "bell — tree",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      Label({ text: startPath, dim: true, size: 1 }),
+      TreeView({
+        nodes: roots,
+        selected: selected,
+        expanded: expanded,
+        loadChildren: loadChildren,
+        grow: true,
+        onSelect: (key: string): void => {
+          setSelected(key);
+          setStatus("selected " + key);
+        },
+        onToggle: (key: string, open: boolean): void => {
+          const next: string[] = [];
+          for (const old of expanded) {
+            if (old !== key) next.push(old);
+          }
+          if (open) next.push(key);
+          setExpanded(next);
+        },
+      }),
+      Label({ text: status, dim: true, size: 1 }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();

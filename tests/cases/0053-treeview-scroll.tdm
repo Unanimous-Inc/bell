@@ -1,0 +1,69 @@
+// TreeView windowing: a long list of roots scrolls with the selection, draws a
+// scrollbar, and a click selects the row under the pointer.
+
+import { createApp, Element, Column, Label, TreeView, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const roots: any[] = [];
+for (let i = 0; i < 30; i++) {
+  roots.push({ key: "n" + String(i), label: "node " + (i < 10 ? "0" : "") + String(i) });
+}
+
+fn View(): Element {
+  const [selected, setSelected] = useState("n0");
+  return Column({}, [
+    Label({ text: "sel=" + selected + ";", size: 1 }),
+    TreeView({
+      nodes: roots,
+      selected: selected,
+      grow: true,
+      onSelect: (key: string): void => { setSelected(key); },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 8);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("sel=n0;"), "the first root starts selected: [" + text + "]");
+assert(text.includes("node 00"), "the first row is drawn: [" + text + "]");
+assert(!text.includes("node 29"), "the tail is below the fold: [" + text + "]");
+
+// The scrollbar occupies the last column of the view: some cell on it is a
+// thumb or a track, not a blank.
+const cols = app.screen.buf.cols;
+let barSeen = false;
+for (let y = 1; y < 8; y++) {
+  const ch = app.screen.buf.get(cols - 1, y);
+  if (ch === "│" || ch === "▌") barSeen = true;
+}
+assert(barSeen, "the scrollbar is drawn on the right edge");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("sel=n29;"), "End moved the selection to the last row: [" + text + "]");
+assert(text.includes("node 29"), "the window followed the selection: [" + text + "]");
+assert(!text.includes("node 00"), "the top scrolled out: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("sel=n0;") && text.includes("node 00"), "Home returned to the first row: [" + text + "]");
+
+app.dispatch(Event.makeKey("pagedown", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("sel=n6;"), "PageDown moved a page of rows: [" + text + "]");
+
+// A click on the third visible row selects it. After Home the window starts at
+// the top, so the third row (y = 1 + 2) is node 02.
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+app.dispatch(Event.makeMouse(3, 3, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(text.includes("sel=n2;"), "a click selected the row under the pointer: [" + text + "]");
+
+println("0053-treeview-scroll ok");
