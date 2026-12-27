@@ -131,7 +131,7 @@ A widget has a `rect`, a `margin`, `measure(maxW, maxH)` answering `[w, h]`,
 | `FocusArea(children)` | A vertical stack a modal can walk its ring over. |
 | `Theme` | `Theme.dark()`, `Theme.light()`, `Theme.mono()`, `Theme.vivid()`; fields `text`, `dim`, `heading`, `border`, `borderFocused`, `title`, `selection`, `header`, `accent`, `success`, `warning`, `error`, `placeholder`, `surface`. |
 | `FocusRing(items)` | `set(items)`, `next()`, `prev()`, `focus(widget)`, `clear()`, `current`, `size`, `handle(event)` (tab/shift-tab only). |
-| `drawFocusRing(buf, rect, style)` | Draw the border `style` around `rect` grown by one cell, clipped to the buffer. |
+| `drawFocusRing(buf, rect, style)` | Draw the border `style` around `rect` grown by one cell when the outer rectangle fits in the buffer. |
 
 `App` also has `root` (a screen the loop lays out and renders for you),
 `focus` (the ring over `leavesOf(root)`), `openModal`, `closeModal`, `modal`,

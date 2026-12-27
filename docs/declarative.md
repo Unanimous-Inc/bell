@@ -273,8 +273,9 @@ TextInput({
 - **A click** focuses the deepest focusable under the pointer before the click
   handler runs, so clicking a field lets you type into it immediately.
 - **A focus ring** is drawn one cell around the focused element's rectangle in
-  the theme's `borderFocused` style. Pass `createApp(App, { focusRing: false })`
-  to turn the automatic ring off.
+  the theme's `borderFocused` style. It is skipped when the element touches the
+  screen edge and the border would overwrite a neighbour. Pass
+  `createApp(App, { focusRing: false })` to turn the automatic ring off.
 - **Focus survives a re-render**: the runtime rebuilds the focusable list from
   the tree on every commit and restores the widget with the same `focusKey`
   (or the same keyed path when there is no explicit `focusKey`). If the focused
