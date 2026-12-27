@@ -5,7 +5,7 @@
 //
 // q or ctrl-c leaves, space asks for a frame, r repaints everything.
 
-import { App, rgb, ansi, drawBorder, BORDER_ROUND, Rect, ATTR_BOLD, Style } from "../../src/main.tdm";
+import { App, rgb, ansi, drawBorder, BORDER_ROUND, Rect, ATTR_BOLD, Style } from "bell";
 
 const app = new App({ fps: 60, mouse: false });
 let count = 0;
