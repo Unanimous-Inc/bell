@@ -10,6 +10,7 @@
 
 import { App } from "./app.tdm";
 import { Buffer, Rect } from "./buffer.tdm";
+import { drawFocusRing } from "./focusring.tdm";
 import { Style, COLOR_DEFAULT } from "./color.tdm";
 import { Event, EventKind } from "./input.tdm";
 import { Axis, Align, Edges, Size, fixed, flex, fit } from "./layout.tdm";
@@ -57,6 +58,7 @@ class Node {
   dirty: boolean = false;
   alive: boolean = true;
   lines: string[] | null = null;
+  focusKey: string = "";
 }
 
 // The hook a component body is calling right now. A renderer is synchronous,
@@ -77,6 +79,11 @@ class Runtime {
   scheduled: boolean = false;
   stats: any = { created: 0, updated: 0, reused: 0, removed: 0, renders: 0, effects: 0 };
   effectQueue: HookCell[] = [];
+  focusedKey: string | null = null;
+  focusables: Node[] = [];
+  focusStarted: boolean = false;
+  focusGuard: boolean = false;
+  focusRingEnabled: boolean = true;
 
   constructor(app: App, rootFn: fn) {
     this.app = app;
@@ -87,6 +94,141 @@ class Runtime {
     this.rootNode.props = {};
     this.rootNode.alive = true;
     this.rootNode.hooks = [];
+    this.app.focus.onChange = (widget: Widget | null): void => {
+      this.noteFocusWidget(widget);
+    };
+  }
+
+  // ---- focus -----------------------------------------------------------
+
+  collectFocus(node: Node, path: string): void {
+    if (!node.alive) return;
+    let key = path;
+    const explicit = node.props.focusKey;
+    if (explicit !== undefined && explicit !== null && String(explicit) !== "") {
+      key = String(explicit);
+    }
+    node.focusKey = key;
+    if (node.widget !== null) {
+      const widget = node.widget as Widget;
+      if (widget.focusable) this.focusables.push(node);
+    }
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i];
+      let segment = child.tag;
+      if (child.key !== "") segment = segment + "#" + child.key;
+      else segment = segment + "@" + String(i);
+      this.collectFocus(child, path + "/" + segment);
+    }
+  }
+
+  rebuildFocus(): void {
+    this.focusables = [];
+    this.collectFocus(this.rootNode, "root");
+    this.focusGuard = true;
+    const widgets: Widget[] = [];
+    for (const node of this.focusables) {
+      if (node.widget !== null) widgets.push(node.widget as Widget);
+    }
+    this.app.focus.set(widgets);
+    let target: Node | null = null;
+    if (this.focusedKey !== null) {
+      target = this.findFocusable(this.focusedKey);
+      if (target === null) this.focusedKey = null;
+    } else if (!this.focusStarted && this.focusables.length > 0) {
+      target = this.focusables[0];
+      this.focusedKey = target.focusKey;
+    }
+    this.focusStarted = true;
+    if (target !== null && target.widget !== null) {
+      this.app.focus.focus(target.widget);
+    } else {
+      this.app.focus.clear();
+    }
+    this.focusGuard = false;
+  }
+
+  findFocusable(key: string): Node | null {
+    for (const node of this.focusables) {
+      if (node.focusKey === key) return node;
+    }
+    return null;
+  }
+
+  noteFocusWidget(widget: Widget | null): void {
+    if (this.focusGuard) return;
+    if (widget === null) {
+      this.focusedKey = null;
+      return;
+    }
+    for (const node of this.focusables) {
+      if (node.widget === widget) {
+        this.focusedKey = node.focusKey;
+        return;
+      }
+    }
+    this.focusedKey = null;
+  }
+
+  focusNode(node: Node): void {
+    this.focusedKey = node.focusKey;
+    if (node.widget !== null) this.app.focus.focus(node.widget);
+    this.app.requestFrame();
+  }
+
+  moveFocus(delta: number): boolean {
+    if (this.focusables.length === 0) return false;
+    let index = -1;
+    if (this.focusedKey !== null) {
+      for (let i = 0; i < this.focusables.length; i++) {
+        if (this.focusables[i].focusKey === this.focusedKey) {
+          index = i;
+          break;
+        }
+      }
+    }
+    if (index < 0) index = delta > 0 ? 0 : this.focusables.length - 1;
+    else index = (index + delta + this.focusables.length) % this.focusables.length;
+    this.focusNode(this.focusables[index]);
+    return true;
+  }
+
+  focusableAt(node: Node, x: number, y: number): Node | null {
+    if (!node.alive) return null;
+    if (node.tag === "dialog" && !node.open) return null;
+    for (const child of node.children) {
+      const hit = this.focusableAt(child, x, y);
+      if (hit !== null) return hit;
+    }
+    const widget = node.widget;
+    if (widget !== null) {
+      const w = widget as Widget;
+      if (w.focusable && w.contains(x, y)) return node;
+    }
+    return null;
+  }
+
+  focusByKey(key: string): boolean {
+    const node = this.findFocusable(key);
+    if (node === null) return false;
+    this.focusNode(node);
+    return true;
+  }
+
+  focusedNode(): Node | null {
+    if (this.focusedKey === null) return null;
+    const node = this.findFocusable(this.focusedKey);
+    if (node === null || !node.alive) return null;
+    return node;
+  }
+
+  drawRing(buf: Buffer): void {
+    if (!this.focusRingEnabled) return;
+    const node = this.focusedNode();
+    if (node === null || node.widget === null) return;
+    const widget = node.widget as Widget;
+    if (!widget.focused) return;
+    drawFocusRing(buf, widget.rect, this.app.theme.borderFocused);
   }
 
   markDirty(node: Node): void {
@@ -121,7 +263,7 @@ class Runtime {
     this.stats.renders = this.stats.renders + 1;
     this.flushEffects();
     this.rendering = false;
-    if (this.realRoot !== null) this.app.focus.set(leavesOf(this.realRoot));
+    this.rebuildFocus();
     if (this.deferred) {
       this.deferred = false;
       this.scheduleFrame();
@@ -326,6 +468,10 @@ class Runtime {
     const tag = el.tag;
     const p = el.props;
     const theme = this.app.theme;
+    if (node.widget !== null && p.focusable !== undefined) {
+      const w = node.widget as Widget;
+      w.focusableFlag = p.focusable === true;
+    }
 
     if (tag === "box") {
       const panel = node.widget as Panel;
@@ -654,8 +800,17 @@ class Runtime {
   // ---- events ---------------------------------------------------------
 
   handleEvent(event: Event): boolean {
+    if (event.kind === EventKind.Key) {
+      if (event.name === "tab" && !event.ctrl && !event.alt) {
+        this.moveFocus(event.shift ? -1 : 1);
+        return true;
+      }
+      return false;
+    }
     if (event.kind !== EventKind.Mouse) return false;
     if (event.action === "press" && event.button === 0) {
+      const hit = this.focusableAt(this.rootNode, event.x, event.y);
+      if (hit !== null) this.focusNode(hit);
       return this.fireClick(this.rootNode, event.x, event.y);
     }
     return false;
@@ -678,6 +833,19 @@ class Runtime {
   }
 
   handleKey(event: Event): boolean {
+    if (event.kind === EventKind.Key && !event.ctrl && !event.alt) {
+      if (event.name === "return" || event.name === "enter") {
+        const node = this.focusedNode();
+        if (node !== null) {
+          let activate = node.props.onActivate;
+          if (activate === undefined || activate === null) activate = node.props.onClick;
+          if (activate !== undefined && activate !== null) {
+            (activate as fn)();
+            return true;
+          }
+        }
+      }
+    }
     const path: Node[] = [];
     const focused = this.app.focus.current;
     if (focused !== null) this.pathTo(this.rootNode, focused, path);
@@ -747,6 +915,7 @@ class RuntimeRoot extends Widget {
   render(buf: Buffer): void {
     const inner = this.runtime.realRoot;
     if (inner !== null) inner.render(buf);
+    this.runtime.drawRing(buf);
   }
 
   handle(event: Event): boolean {
@@ -855,6 +1024,7 @@ export fn createApp(root: fn, options?: any): App {
   const app = new App(opts);
   if (opts.theme !== undefined) app.theme = opts.theme as Theme;
   const runtime = new Runtime(app, root);
+  runtime.focusRingEnabled = opts.focusRing !== false;
   runtimes.push(runtime);
   app.root = new RuntimeRoot(runtime);
   app.onEvent = (a: App, event: Event): boolean => runtime.handleEvent(event);
@@ -867,6 +1037,23 @@ export fn createApp(root: fn, options?: any): App {
   runtime.needsRender = true;
   app.requestFrame();
   return app;
+}
+
+export fn focusByKey(app: App, key: string): boolean {
+  for (const runtime of runtimes) {
+    if (runtime.app === app) return runtime.focusByKey(key);
+  }
+  return false;
+}
+
+export fn focusedKeyOf(app: App): string {
+  for (const runtime of runtimes) {
+    if (runtime.app === app) {
+      if (runtime.focusedKey === null) return "";
+      return runtime.focusedKey;
+    }
+  }
+  return "";
 }
 
 export fn statsOf(app: App): any {
