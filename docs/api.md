@@ -19,8 +19,8 @@ it gets its own hook frame.
 | `Box`, `Row`, `Column` | `(props?, children?)` → a framed box, a row and a column. Children may be an element, an array, or arrays with nullish gaps. `grow`, `size`, `padding`, `gap`, `title`, `border`, `align`, `wrap`, colour and attribute props. |
 | `Label`, `Rule`, `Gap` | Text, a horizontal rule (optional `label`), empty space. |
 | `Button` | Focusable; `text`, `onClick`, `disabled`. Return or space activates it. |
-| `TextField`, `Editor` | Controlled input: `value`, `placeholder`, `masked`, `wrap`, `onChange`, `onSubmit`. |
-| `List`, `Grid`, `TabStrip` | `items`/`selected`/`onSelect`/`onActivate`, `columns`/`rows`/`widths`/`onSort`, `labels`/`active`/`onSelect`. |
+| `TextField`, `TextInput`, `Editor` | Controlled input: `value`, `placeholder`, `masked`, `wrap`, `onChange`/`onchange`, `onSubmit`/`onsubmit`. `TextInput` is the explicit single-line field with editing keys and a visible cursor. |
+| `List`, `KeyedList`, `Grid`, `TabStrip` | `items`/`selected`/`onSelect`/`onActivate`, `keys`/`items`/`selected`/`onSelect`/`onActivate` (by key), `columns`/`rows`/`widths`/`onSort`, `labels`/`active`/`onSelect`. |
 | `Progress`, `Loader`, `Log`, `ScrollView` | `value`/`label`, `label`/`frame`, `lines`/`limit`, `contentRows`/`offset`/`onScroll`. |
 | `Dialog` | `open`, `title`, `width`, `height`, `onClose`, children on the app's modal stack. |
 | `Use` | `widget` — put a low-level `Widget` in the tree. |
@@ -113,6 +113,7 @@ A widget has a `rect`, a `margin`, `measure(maxW, maxH)` answering `[w, h]`,
 | Widget | What it does |
 |---|---|
 | `ListView(items)` | `selected`, `offset`, `select(i)`, `itemAt(x, y)`. Arrows/`j`/`k`, page keys, home/end, the wheel (3 rows a notch) and click. `onSelect`, `onActivate`. Scrolls the selection into view. |
+| `KeyedListView(keys, items)` | `selectedKey`, `offset`, `selectKey(key)`, `selectIndex(i, notify)`, `setItems(keys, items)`, `selectedIndex()`, `selectedLabel()`, `itemAt(x, y)`. Same movement keys, wheel and click; `onSelect(key)`, `onActivate(key)`. Keeps the selected key across reorders and scrolls it into view. |
 | `InputField(value?, placeholder?)` | `value`, `cursor`, `anchor`, `insert(text)`, `selectAll()`, `display()`. Typing and paste insert; left/right/home/end (shift extends), ctrl-left/right by word, ctrl-a, ctrl-u, ctrl-k, ctrl-w, backspace, delete, return → `onSubmit`. `masked` shows one dot per character. |
 | `Table(columns, rows)` | `widths` (0 = flexible), `selected`, `offset`, `sortColumn`, `ascending`, `requestSort(column)` → `onSort(column, ascending)`, `columnWidths(total)`, `columnAt(x)`, `visibleRows`, `contentRows`, `scrollOffset`, `select(row)`, `scrollIntoView()`. Renders the header with ▲/▼ inside the column's own width, a rule, and rows. A box narrower than its columns shrinks them in proportion and keeps a cell for each flexible column. A resize puts the selection back on screen. `onSelect`, `onActivate`, header click sorts, wheel and keys scroll. |
 | `Tabs(labels)` | `active`, `select(i)`, `onSelect`. Left/right/`h`/`l`/home/end, click. A strip that does not fit is elided with `…`. |
