@@ -1,0 +1,78 @@
+// TabsView: the bar picks a tab by key, only the active tab's child is
+// mounted, and arrows, Home/End and a click on the bar move between tabs.
+
+import { createApp, Element, Column, Label, TabsView, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  const [active, setActive] = useState("one");
+  return Column({}, [
+    Label({ text: "active=" + active + ";", size: 1 }),
+    TabsView({
+      keys: ["one", "two", "three"],
+      titles: ["One", "Two", "Three"],
+      active: active,
+      grow: true,
+      onChange: (key: string): void => { setActive(key); },
+    }, [
+      Label({ text: "first panel", wrap: false }),
+      Label({ text: "second panel", wrap: false }),
+      Label({ text: "third panel", wrap: false }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(32, 8);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("active=one;"), "the first tab starts open: [" + text + "]");
+assert(text.includes("One │ Two │ Three"), "the bar draws the titles with separators: [" + text + "]");
+assert(text.includes("first panel"), "the active tab's child is drawn: [" + text + "]");
+assert(!text.includes("second panel"), "an inactive tab's child is not mounted: [" + text + "]");
+
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("active=two;"), "right moved to the next tab: [" + text + "]");
+assert(text.includes("second panel") && !text.includes("first panel"), "the content followed the tab: [" + text + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("active=three;"), "end moved to the last tab: [" + text + "]");
+assert(text.includes("third panel"), "the third child is drawn: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+assert(app.screen.text().includes("active=one;"), "home returned to the first tab: [" + app.screen.text() + "]");
+
+// The bar sits on the second row of the column: "One" at 0..2, "Two" at 6..8,
+// "Three" at 12..16. A click on Three selects it.
+app.dispatch(Event.makeMouse(13, 1, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(text.includes("active=three;"), "a click on the third title selected it: [" + text + "]");
+assert(text.includes("third panel"), "the clicked tab's child is shown: [" + text + "]");
+
+// A missing active key falls back to the first tab rather than an empty view.
+fn Missing(): Element {
+  return TabsView({
+    keys: ["a", "b"],
+    titles: ["Alpha", "Beta"],
+    active: "gone",
+    grow: true,
+  }, [
+    Label({ text: "alpha body", wrap: false }),
+    Label({ text: "beta body", wrap: false }),
+  ]);
+}
+
+const other = createApp(Missing, { focusRing: false });
+other.screen.resize(24, 6);
+other.paint();
+text = other.screen.text();
+assert(text.includes("Alpha │ Beta"), "the bar draws both titles: [" + text + "]");
+assert(text.includes("alpha body") && !text.includes("beta body"), "an unknown active key shows the first tab: [" + text + "]");
+
+println("0044-tabsview ok");
