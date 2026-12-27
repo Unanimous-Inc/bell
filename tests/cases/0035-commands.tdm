@@ -1,0 +1,66 @@
+// The global keybinding registry: a chord fires from any focus after the
+// focused widget declines it, a text field keeps ctrl+k, and commands can be
+// listed, dispatched and removed by id.
+
+import { createApp, Element, Box, Column, Label, TextInput, Button, useState, useKeymap, registerCommand, unregisterCommand, commandsOf, dispatchChord, normalizeChord, chordOf } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const hits: string[] = [];
+
+fn View(): Element {
+  const [text, setText] = useState("");
+  useKeymap([
+    { id: "ping", label: "Ping", chord: "ctrl+p", description: "ping the app", run: (): void => { hits.push("ping"); } },
+    { id: "kill", label: "Kill line", chord: "ctrl+k", run: (): void => { hits.push("kill"); } },
+    { id: "quit", label: "Quit", chord: "q", run: (): void => { hits.push("q"); } },
+  ]);
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Label({ text: "text=" + text, size: 1 }),
+      TextInput({
+        focusKey: "note",
+        value: text,
+        size: 1,
+        onChange: (next: string): void => { setText(next); },
+      }),
+      Button({ focusKey: "go", text: "Go", onClick: (): void => {} }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 10);
+app.paint();
+assert(commandsOf(app).length === 3, "three commands are registered, got " + String(commandsOf(app).length));
+assert(normalizeChord("Ctrl+Shift+R") === "ctrl+shift+r", "chords normalize modifier order");
+assert(chordOf(Event.makeKey("r", true, false, true)) === "ctrl+shift+r", "an event becomes its chord");
+
+app.dispatch(Event.makeText("a", false, false));
+app.dispatch(Event.makeText("b", false, false));
+app.dispatch(Event.makeText("c", false, false));
+app.paint();
+assert(app.screen.text().includes("text=abc"), "typing reached the field: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("p", true, false, false));
+assert(hits.length === 1 && hits[0] === "ping", "ctrl+p fired the global command while typing, got " + String(hits.length));
+
+app.dispatch(Event.makeKey("k", true, false, false));
+app.paint();
+assert(hits.length === 1, "the field consumed ctrl+k before the chord could fire");
+assert(app.screen.text().includes("text="), "ctrl+k cleared the field through the input: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(app.screen.text().includes("text="), "the app still paints");
+
+app.dispatch(Event.makeKey("q", false, false, false));
+assert(hits.length === 2 && hits[1] === "q", "q fired from the button focus, got " + String(hits.length));
+
+assert(dispatchChord(app, "ctrl+p"), "dispatchChord runs a registered chord");
+assert(hits.length === 3 && hits[2] === "ping", "the dispatched chord ran");
+assert(!dispatchChord(app, "ctrl+z"), "an unregistered chord reports false");
+
+unregisterCommand(app, "ping");
+assert(commandsOf(app).length === 2, "unregisterCommand removed one command");
+assert(!dispatchChord(app, "ctrl+p"), "the removed chord no longer runs");
+
+println("0035-commands ok");
