@@ -1,0 +1,69 @@
+// Focus survives a re-render of the same element and is dropped cleanly when
+// the focused element unmounts; Shift-Tab from no focus lands on the last.
+
+import { createApp, Element, Box, Column, Label, Button, TextInput, useState, focusByKey, focusedKeyOf } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+let rerender: (() => void) | null = null;
+let showSecond = true;
+
+fn View(): Element {
+  const [tick, setTick] = useState(0);
+  const [first, setFirst] = useState("");
+  const [second, setSecond] = useState("");
+  rerender = (): void => { setTick(tick + 1); };
+  return Box({ border: false, padding: 1 }, [
+    Column({ gap: 1 }, [
+      Label({ text: "tick=" + String(tick), size: 1 }),
+      TextInput({
+        focusKey: "first",
+        value: first,
+        size: 1,
+        onChange: (v: string): void => { setFirst(v); },
+      }),
+      showSecond ? TextInput({
+        focusKey: "second",
+        value: second,
+        size: 1,
+        onChange: (v: string): void => { setSecond(v); },
+      }) : null,
+      Button({ focusKey: "last", text: "Last", onClick: (): void => {} }),
+    ]),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(36, 12);
+app.paint();
+assert(focusedKeyOf(app) === "first", "the first field starts focused");
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "second", "Tab moved to the second field");
+
+app.dispatch(Event.makeText("h", false, false));
+app.dispatch(Event.makeText("i", false, false));
+const redraw1 = rerender as () => void;
+redraw1();
+app.paint();
+assert(focusedKeyOf(app) === "second", "focus stayed on the second field across the state re-render: [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeText("!", false, false));
+app.paint();
+assert(app.screen.text().includes("tick=1"), "the re-render happened");
+
+const redraw2 = rerender as () => void;
+showSecond = false;
+redraw2();
+app.paint();
+let text = app.screen.text();
+assert(focusedKeyOf(app) === "", "the focus was dropped when its element unmounted, got [" + focusedKeyOf(app) + "]");
+assert(!text.includes("┌"), "no focus ring is left behind: [" + text + "]");
+
+app.dispatch(Event.makeKey("tab", false, false, true));
+assert(focusedKeyOf(app) === "last", "Shift-Tab from no focus goes to the last focusable, got [" + focusedKeyOf(app) + "]");
+app.paint();
+assert(app.screen.text().includes("┌"), "the ring returned with the focus");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "first", "Tab from the last wraps to the first, got [" + focusedKeyOf(app) + "]");
+assert(focusByKey(app, "first"), "focusByKey still finds the surviving field");
+
+println("0030-focus-lifecycle ok");
