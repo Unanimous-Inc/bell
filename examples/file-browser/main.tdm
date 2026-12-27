@@ -24,7 +24,7 @@ import {
   Edges,
   fixed,
   flex }
-from "../../src/main.tdm";
+from "bell";
 
 class Entry {
   name: string;
