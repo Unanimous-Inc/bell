@@ -1,0 +1,103 @@
+// DataTable sorting: a header click reports onSort, the caller reorders the
+// rows, the selection stays on the same key, and the header shows the arrow.
+
+import { createApp, Element, Box, Label, DataTable, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const names: string[] = ["Charlie", "Alice", "Delta", "Bob"];
+const scores: string[] = ["3", "1", "4", "2"];
+const baseKeys: string[] = ["charlie", "alice", "delta", "bob"];
+const sorts: string[] = [];
+
+fn orderFor(column: number, ascending: boolean): number[] {
+  const order: number[] = [0, 1, 2, 3];
+  if (column < 0) return order;
+  order.sort((a: number, b: number): number => {
+    let delta = 0;
+    if (column === 1) {
+      delta = parseInt(scores[a], 10) - parseInt(scores[b], 10);
+    } else {
+      if (names[a] < names[b]) delta = -1;
+      else if (names[a] > names[b]) delta = 1;
+    }
+    return ascending ? delta : -delta;
+  });
+  return order;
+}
+
+fn View(): Element {
+  const [selected, setSelected] = useState("charlie");
+  const [sortColumn, setSortColumn] = useState(-1);
+  const [ascending, setAscending] = useState(true);
+  const order = orderFor(sortColumn, ascending);
+  const keys: string[] = [];
+  const rows: string[][] = [];
+  for (const i of order) {
+    keys.push(baseKeys[i]);
+    rows.push([names[i], scores[i]]);
+  }
+  return Box({ border: false, padding: 1 }, [
+    Label({ text: "selected=" + selected + " sort=" + String(sortColumn) + " asc=" + String(ascending), size: 1 }),
+    DataTable({
+      columns: ["Name", "Score"],
+      rows: rows,
+      keys: keys,
+      widths: [10, 6],
+      aligns: ["left", "right"],
+      selected: selected,
+      sortColumn: sortColumn,
+      ascending: ascending,
+      size: 6,
+      onSelect: (key: string): void => { setSelected(key); },
+      onSort: (column: number, asc: boolean): void => {
+        sorts.push(String(column) + ":" + String(asc));
+        setSortColumn(column);
+        setAscending(asc);
+      },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(32, 12);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("Charlie") && text.includes("Alice"), "the initial row order drew: [" + text + "]");
+assert(text.includes("selected=charlie"), "the selected key is reported: [" + text + "]");
+
+app.dispatch(Event.makeMouse(13, 2, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(sorts.length === 1 && sorts[0] === "1:true", "clicking Score asked for ascending sort, got " + String(sorts.length));
+const ai = text.indexOf("Alice");
+const bi = text.indexOf("Bob");
+const ci = text.indexOf("Charlie");
+const di = text.indexOf("Delta");
+assert(ai >= 0 && ai < bi && bi < ci && ci < di, "rows sorted by score: [" + text + "]");
+assert(text.includes("selected=charlie"), "the selected key survived the sort: [" + text + "]");
+assert(text.includes("▲"), "the sorted header shows the ascending arrow: [" + text + "]");
+
+app.dispatch(Event.makeMouse(13, 2, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(sorts.length === 2 && sorts[1] === "1:false", "clicking Score again asked for descending sort");
+const di2 = text.indexOf("Delta");
+const ci2 = text.indexOf("Charlie");
+const bi2 = text.indexOf("Bob");
+const ai2 = text.indexOf("Alice");
+assert(di2 >= 0 && di2 < ci2 && ci2 < bi2 && bi2 < ai2, "rows reversed by score: [" + text + "]");
+assert(text.includes("▼"), "the sorted header shows the descending arrow: [" + text + "]");
+
+app.dispatch(Event.makeMouse(3, 2, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(sorts.length === 3 && sorts[2] === "0:true", "clicking Name asked for ascending name sort");
+assert(text.indexOf("Alice") < text.indexOf("Bob") && text.indexOf("Bob") < text.indexOf("Charlie"), "rows sorted by name: [" + text + "]");
+assert(text.includes("selected=charlie"), "selection stayed on charlie through the name sort: [" + text + "]");
+
+app.dispatch(Event.makeKey("s", false, false, false));
+app.paint();
+assert(sorts.length === 4 && sorts[3] === "0:false", "s toggled the current sort direction");
+assert(app.screen.text().includes("▼"), "the toggled arrow is drawn");
+
+println("0032-datatable-sort ok");
