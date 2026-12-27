@@ -273,6 +273,9 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **longlist** — a 100,000-row virtual model in a `KeyedList`, generated only
   for the visible window, with the window range reported as it scrolls.
 
+- **commands** — global chords registered with `useKeymap`, a `CommandPalette`
+  that filters and runs them, and `ChordHints` in the footer.
+
 Eight programs that exercise the widgets and the low-level API directly:
 
 
@@ -281,6 +284,7 @@ tandem build examples/search/main.tdm       -o /tmp/search && /tmp/search
 tandem build examples/profile/main.tdm      -o /tmp/profile && /tmp/profile
 tandem build examples/leaderboard/main.tdm  -o /tmp/board && /tmp/board
 tandem build examples/longlist/main.tdm     -o /tmp/long  && /tmp/long
+tandem build examples/commands/main.tdm     -o /tmp/cmds  && /tmp/cmds
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
 tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
 tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files
