@@ -244,6 +244,55 @@ the end; an initial value starts with the cursor at its end. `TextField` stays
 the shorter spelling of the same field for forms that only need `value`,
 `onChange` and `onSubmit`.
 
+## Focus
+
+The declarative runtime owns a focus model in tree order. Every focusable
+widget in the rendered tree is an entry; `Button`, `TextField`, `TextInput`,
+`KeyedList`, `List`, `Grid`, `Editor` and the rest are focusable by default,
+and any element can opt in with `focusable: true` (a `Box`, for example) or
+opt out with `focusable: false`. The first focusable is focused on the first
+commit.
+
+Give an element a stable name with `focusKey`:
+
+```tandem
+TextInput({
+  focusKey: "email",
+  value: email,
+  onChange: (next: string): void => setEmail(next),
+})
+```
+
+- **Tab** and **Shift-Tab** move the focus forward and back through the
+  focusables in tree order, wrapping at both ends. The runtime handles them
+  before the focused widget sees the key.
+- **Enter** activates the focused element. A `Button` runs its `onClick`, a
+  `TextInput` submits, a `KeyedList` or `List` activates its selection, and any
+  other focusable element runs its `onActivate` prop (or its `onClick` when
+  there is no `onActivate`).
+- **A click** focuses the deepest focusable under the pointer before the click
+  handler runs, so clicking a field lets you type into it immediately.
+- **A focus ring** is drawn one cell around the focused element's rectangle in
+  the theme's `borderFocused` style. Pass `createApp(App, { focusRing: false })`
+  to turn the automatic ring off.
+- **Focus survives a re-render**: the runtime rebuilds the focusable list from
+  the tree on every commit and restores the widget with the same `focusKey`
+  (or the same keyed path when there is no explicit `focusKey`). If the focused
+  element unmounts, the focus is dropped rather than migrating to a neighbour,
+  and the ring disappears; the next Tab starts at the top (Shift-Tab at the
+  bottom).
+
+Two exports let a component or a handler move focus by name:
+
+```tandem
+focusByKey(app, "email");       // true when a focusable with that key exists
+const current = focusedKeyOf(app); // "" when nothing is focused
+```
+
+`focusByKey` returns `false` and leaves the current focus in place for an
+unknown key. `focusedKeyOf` reports the explicit `focusKey` when the element
+has one, and the runtime's keyed path for an element without a name.
+
 ## Dialogs
 
 `Dialog({ open, title, width, height, onClose }, children)` is declarative at
