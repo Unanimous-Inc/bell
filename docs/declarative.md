@@ -494,6 +494,37 @@ LogView({
   `w`, `n`/Shift+n; the wheel scrolls three rows. `onWindow(start, count)`
   reports the visible visual-row window, like the keyed list underneath.
 
+## A diff view
+
+`DiffView` renders two line lists — `before` and `after` — as a unified diff:
+
+```tandem
+DiffView({
+  before: oldLines,
+  after: newLines,
+  context: 3,
+  grow: true,
+})
+```
+
+The two sides are compared line by line (a longest-common-subsequence walk).
+Context rows keep two leading spaces, removed rows start with `- ` in
+`theme.error`, and added rows start with `+ ` in `theme.success`. A removed
+line that has an added partner gets its differing span highlighted inside the
+line: the shared prefix and suffix are drawn normally and only the changed
+middle is drawn in `theme.selection`, on both the `-` and the `+` row. Each
+block of changes is preceded by a hunk header with its line counts,
+`@@ -oldStart,oldCount +newStart,newCount @@`, drawn in `theme.accent`; a pair
+of sides that are identical shows one header and the shared lines as context.
+`context` (three by default) is how many unchanged lines are shown on either
+side of a change, and hunks whose ranges overlap or touch are merged into one.
+
+The scroll surface is the pager's: `DiffView` is the `LogView` widget with its
+own row model and row drawing, so arrows, PageUp/PageDown/space, Home/End, the
+wheel, the scrollbar and `onWindow(start, count)` behave as they do in a
+`LogView`. A diff does not wrap (`w` is ignored); `follow` is off unless asked
+for, so a diff opens at its first hunk.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks
