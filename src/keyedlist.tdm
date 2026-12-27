@@ -1,0 +1,232 @@
+// A keyed list: rows identified by stable keys rather than positions.
+//
+// The selection is a key, not an index, so a reorder or filter keeps the same
+// row selected and the list scrolls the selection back into view. The widget
+// draws only the rows its rectangle has room for; arrows, page keys, home and
+// end, j/k, the wheel and a click all go through `selectIndex`, which reports
+// the selected key.
+
+import { Buffer } from "./buffer.tdm";
+import { Style, COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, padTo, textWidth } from "./width.tdm";
+
+export class KeyedListView extends Widget {
+  keys: string[] = [];
+  items: string[] = [];
+  selectedKey: string = "";
+  offset: number = 0;
+  theme: Theme = Theme.dark();
+  // Called with the selected key when the selection moves or is activated.
+  onSelect: ((key: string) => void) | null = null;
+  onActivate: ((key: string) => void) | null = null;
+  rowBackground: number = COLOR_DEFAULT;
+
+  constructor(keys: string[] = [], items: string[] = []) {
+    super();
+    this.keys = keys;
+    this.items = items;
+    this.focusableFlag = true;
+  }
+
+  get contentRows(): number {
+    return this.keys.length;
+  }
+
+  get scrollOffset(): number {
+    return this.offset;
+  }
+
+  indexOfKey(key: string): number {
+    for (let i = 0; i < this.keys.length; i++) {
+      if (this.keys[i] === key) return i;
+    }
+    return -1;
+  }
+
+  selectedIndex(): number {
+    const index = this.indexOfKey(this.selectedKey);
+    if (index >= 0) return index;
+    return this.keys.length > 0 ? 0 : -1;
+  }
+
+  selectedLabel(): string {
+    const index = this.selectedIndex();
+    if (index < 0 || index >= this.items.length) return "";
+    return this.items[index];
+  }
+
+  // New rows arrive from a render: keep the selected key if it survived,
+  // otherwise fall back to the first row, and bring the selection on screen.
+  setItems(keys: string[], items: string[]): void {
+    this.keys = keys;
+    this.items = items;
+    if (this.indexOfKey(this.selectedKey) < 0) {
+      this.selectedKey = keys.length > 0 ? keys[0] : "";
+    }
+    this.scrollIntoView();
+  }
+
+  selectKey(key: string): void {
+    const index = this.indexOfKey(key);
+    if (index < 0) return;
+    this.selectedKey = key;
+    this.scrollIntoView();
+  }
+
+  selectIndex(index: number, notify: boolean): void {
+    if (this.keys.length === 0) {
+      this.selectedKey = "";
+      return;
+    }
+    let next = index;
+    if (next < 0) next = 0;
+    if (next > this.keys.length - 1) next = this.keys.length - 1;
+    this.selectedKey = this.keys[next];
+    this.scrollIntoView();
+    if (notify) {
+      const cb = this.onSelect;
+      if (cb !== null) cb(this.selectedKey);
+    }
+  }
+
+  scrollIntoView(): void {
+    const index = this.selectedIndex();
+    if (this.rect.h <= 0) {
+      if (this.offset < 0) this.offset = 0;
+      return;
+    }
+    const height = this.rect.h;
+    if (index < 0) {
+      this.offset = 0;
+      return;
+    }
+    if (index < this.offset) this.offset = index;
+    if (index >= this.offset + height) this.offset = index - height + 1;
+    if (this.offset < 0) this.offset = 0;
+    this.clampOffset();
+  }
+
+  setOffset(offset: number): void {
+    this.offset = offset;
+    this.clampOffset();
+  }
+
+  private clampOffset(): void {
+    const rows = Math.max(1, this.rect.h);
+    const max = Math.max(0, this.keys.length - rows);
+    if (this.offset > max) this.offset = max;
+    if (this.offset < 0) this.offset = 0;
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    let widest = 0;
+    for (const item of this.items) {
+      const width = textWidth(item);
+      if (width > widest) widest = width;
+    }
+    return [Math.min(maxW, Math.max(1, widest + 2)), Math.min(maxH, this.items.length)];
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.setOffset(this.offset - event.wheel * 3);
+        return true;
+      }
+      if (event.action === "press") {
+        const row = this.offset + (event.y - this.rect.y);
+        if (row >= 0 && row < this.keys.length) {
+          this.selectIndex(row, true);
+          const activated = this.onActivate;
+          if (activated !== null) activated(this.keys[row]);
+          return true;
+        }
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    const current = this.selectedIndex();
+    const page = Math.max(1, this.rect.h - 1);
+    if (event.name === "down" || event.name === "j") {
+      this.selectIndex(current + 1, true);
+      return true;
+    }
+    if (event.name === "up" || event.name === "k") {
+      this.selectIndex(current - 1, true);
+      return true;
+    }
+    if (event.name === "pagedown") {
+      this.selectIndex(current + page, true);
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.selectIndex(current - page, true);
+      return true;
+    }
+    if (event.name === "home") {
+      this.selectIndex(0, true);
+      return true;
+    }
+    if (event.name === "end") {
+      this.selectIndex(this.keys.length - 1, true);
+      return true;
+    }
+    if (event.name === "return") {
+      const activated = this.onActivate;
+      if (activated !== null && current >= 0) activated(this.keys[current]);
+      return true;
+    }
+    return false;
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    const rows = this.rect.h;
+    const bar = this.keys.length > rows;
+    const width = bar ? this.rect.w - 1 : this.rect.w;
+    const selected = this.selectedIndex();
+    for (let row = 0; row < rows; row++) {
+      const index = this.offset + row;
+      if (index >= this.keys.length) break;
+      const isSelected = index === selected;
+      const style = isSelected ? this.theme.selection : this.theme.text;
+      const background = isSelected ? this.theme.selection.bg : this.rowBackground;
+      const label = index < this.items.length ? this.items[index] : this.keys[index];
+      buf.setPadded(
+        this.rect.x,
+        this.rect.y + row,
+        " " + label,
+        width,
+        new Style(style.fg, background, style.attrs)
+      );
+    }
+    if (bar) {
+      const track = Math.max(1, rows);
+      const thumb = Math.max(1, Math.floor((track * rows) / this.keys.length));
+      const maxOffset = Math.max(1, this.keys.length - rows);
+      const start = Math.floor((this.offset * (track - thumb)) / maxOffset);
+      for (let row = 0; row < rows; row++) {
+        const on = row >= start && row < start + thumb;
+        buf.set(
+          this.rect.right - 1,
+          this.rect.y + row,
+          on ? "▌" : "│",
+          on ? this.theme.accent.fg : this.theme.dim.fg,
+          this.rowBackground,
+          0
+        );
+      }
+    }
+  }
+
+  itemAt(x: number, y: number): string {
+    if (!this.rect.contains(x, y)) return "";
+    const index = this.offset + (y - this.rect.y);
+    if (index < 0 || index >= this.items.length) return "";
+    return this.items[index];
+  }
+}

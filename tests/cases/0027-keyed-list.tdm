@@ -1,0 +1,76 @@
+// KeyedList: selection is a key, movement reports that key, the viewport
+// follows the selection, and a reorder keeps the same row selected.
+
+import { createApp, Element, Column, Label, KeyedList, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+let keys: string[] = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
+let items: string[] = ["row-0", "row-1", "row-2", "row-3", "row-4", "row-5", "row-6", "row-7"];
+const chosen: string[] = [];
+const activated: string[] = [];
+let reorder: (() => void) | null = null;
+
+fn View(): Element {
+  const [selected, setSelected] = useState("k2");
+  const [tick, setTick] = useState(0);
+  reorder = (): void => {
+    keys = ["k7", "k6", "k5", "k4", "k3", "k2", "k1", "k0"];
+    items = ["row-7", "row-6", "row-5", "row-4", "row-3", "row-2", "row-1", "row-0"];
+    setTick(tick + 1);
+  };
+  return Column({}, [
+    Label({ text: "selected=" + selected, size: 1 }),
+    KeyedList({
+      keys: keys,
+      items: items,
+      selected: selected,
+      size: 5,
+      onSelect: (key: string): void => {
+        chosen.push(key);
+        setSelected(key);
+      },
+      onActivate: (key: string): void => { activated.push(key); },
+    }),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(32, 10);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("selected=k2"), "the initial selection is k2: [" + text + "]");
+assert(text.includes("row-0") && text.includes("row-4"), "the first viewport is visible: [" + text + "]");
+assert(!text.includes("row-5"), "the last rows started off screen: [" + text + "]");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.dispatch(Event.makeKey("down", false, false, false));
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k5"), "three downs selected k5: [" + text + "]");
+assert(chosen.length === 3 && chosen[0] === "k3" && chosen[1] === "k4" && chosen[2] === "k5", "onSelect reported keys, got " + String(chosen.length));
+assert(text.includes("row-5"), "the selection scrolled into view: [" + text + "]");
+assert(!text.includes("row-0"), "the viewport followed the selection: [" + text + "]");
+
+const reorderFn = reorder as () => void;
+reorderFn();
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k5"), "k5 stayed selected after the reorder: [" + text + "]");
+assert(text.includes("row-5"), "the selected row is still on screen: [" + text + "]");
+assert(!text.includes("row-0"), "the viewport kept k5's new position in view: [" + text + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k0"), "end selected the last key after the reorder: [" + text + "]");
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=k7"), "home selected the first key: [" + text + "]");
+assert(text.includes("row-7"), "home scrolled back to the top: [" + text + "]");
+
+app.dispatch(Event.makeKey("return", false, false, false));
+assert(activated.length === 1 && activated[0] === "k7", "return activated the selected key, got " + String(activated.length));
+
+println("0027-keyed-list ok");

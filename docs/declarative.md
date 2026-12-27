@@ -53,9 +53,10 @@ three plausible spellings are:
    `.map`, and the result is data a diff can walk.
 
 This branch takes (3). The functions are named from a small vocabulary of
-primitives — `Box`, `Row`, `Column`, `Label`, `Button`, `TextField`, `Editor`,
-`List`, `Grid`, `TabStrip`, `Progress`, `Spinner`, `Log`, `ScrollView`, `Rule`,
-`Gap`, `Dialog` — and return an `Element` holding a tag, props and children.
+primitives — `Box`, `Row`, `Column`, `Label`, `Button`, `TextField`, `TextInput`,
+`Editor`, `List`, `KeyedList`, `Grid`, `TabStrip`, `Progress`, `Loader`, `Log`,
+`ScrollView`, `Rule`, `Gap`, `Dialog` — and return an `Element` holding a tag,
+props and children.
 `children` may be one element, an array, or an array with nested arrays and
 nullish gaps; anything that is not an element is ignored.
 
@@ -176,9 +177,10 @@ Handlers are props, never module globals:
 | `onClick` | a left press inside the element's rectangle; the deepest element with an `onClick` under the pointer wins. |
 | `onKey(event)` | keys and text that no focused widget consumed, bubbling from the focused element to its ancestors, then the root; answer `true` to consume. |
 | `onMouse(event)` | pointer events no `onClick` handled. |
-| `onChange(value)` | `TextField` and `Editor` edits. |
-| `onSubmit(value)` | return in a `TextField`. |
+| `onChange(value)` | `TextField`, `TextInput` and `Editor` edits (`onchange` is accepted too). |
+| `onSubmit(value)` | return in a `TextField` or `TextInput` (`onsubmit` is accepted too). |
 | `onSelect(index)`, `onActivate(index)`, `onSort(column, ascending)` | `List`, `Grid` and `TabStrip` selection and activation. |
+| `onSelect(key)`, `onActivate(key)` | `KeyedList` selection and return/click activation, by stable key. |
 | `onScroll(offset)` | a `ScrollView` viewport moved. |
 | `onClose()` | `Dialog` closed by escape or its callback. |
 
@@ -191,6 +193,56 @@ the widget tree after each commit.
 The pointer path reuses each widget's rectangle after layout; a click handler
 does not need to know which widget is under it, and an `onClick` on a `Box`
 still fires when a child `Label` (which has no handler) was clicked.
+
+## A keyed list
+
+`KeyedList({ keys, items, selected, size, onSelect, onActivate })` renders rows
+identified by stable keys, where `keys` and `items` are parallel arrays:
+
+```tandem
+KeyedList({
+  keys: files.map(file => file.id),
+  items: files.map(file => file.name),
+  selected: selectedId,
+  size: 8,
+  onSelect: (key: string): void => setSelectedId(key),
+  onActivate: (key: string): void => openFile(key),
+})
+```
+
+The selection is the key, not an index, so a reorder or filter that removes
+rows around it keeps the same row selected; if the selected key disappears the
+list falls back to the first row. Arrows and `j`/`k`, page keys, home and end,
+the wheel and a click all go through the widget's one selection path, which
+scrolls the selected row back into view. Only the viewport rows are drawn, and
+a slim scrollbar appears when the rows overflow the rectangle. `onSelect` gets
+the new key on every movement; `onActivate` gets the key on return or a click.
+
+## A single-line text input
+
+`TextInput` is the full single-line field: `value` is controlled through
+`onChange` (or `onchange`), `onSubmit` (or `onsubmit`) fires on return, and
+`placeholder` and `masked` work as on `TextField`:
+
+```tandem
+TextInput({
+  value: query,
+  placeholder: "search files",
+  size: 1,
+  onChange: (next: string): void => setQuery(next),
+  onSubmit: (value: string): void => search(value),
+})
+```
+
+The field draws a reverse-video cursor at the insertion point and keeps it
+inside its rectangle by scrolling horizontally through long values. Editing
+keys are the low-level `InputField`'s: arrows (with shift to select), home and
+end, word movement with ctrl and arrows, backspace and delete, ctrl+a, ctrl+u,
+ctrl+k and ctrl+w, pasted text, and typing that replaces the selection. A
+controlled value set from outside keeps the cursor at the end when it was at
+the end; an initial value starts with the cursor at its end. `TextField` stays
+the shorter spelling of the same field for forms that only need `value`,
+`onChange` and `onSubmit`.
 
 ## Dialogs
 

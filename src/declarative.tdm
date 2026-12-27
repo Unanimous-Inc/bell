@@ -16,6 +16,7 @@ import { Axis, Align, Edges, Size, fixed, flex, fit } from "./layout.tdm";
 import { Theme } from "./theme.tdm";
 import { Widget, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
 import { ListView } from "./listview.tdm";
+import { KeyedListView } from "./keyedlist.tdm";
 import { InputField } from "./inputfield.tdm";
 import { TextArea } from "./textarea.tdm";
 import { Table } from "./table.tdm";
@@ -279,6 +280,10 @@ class Runtime {
       node.widget = new ListView();
       return;
     }
+    if (tag === "keyedlist") {
+      node.widget = new KeyedListView();
+      return;
+    }
     if (tag === "grid") {
       node.widget = new Table();
       return;
@@ -382,13 +387,21 @@ class Runtime {
       if (p.value !== undefined) {
         const value = str(p.value, "");
         if (field.value !== value) {
+          const wasAtEnd = field.cursor >= field.value.length;
           field.value = value;
-          if (field.cursor > value.length) field.cursor = value.length;
-          if (field.anchor > value.length) field.anchor = value.length;
+          if (wasAtEnd) {
+            field.cursor = value.length;
+            field.anchor = value.length;
+          } else {
+            if (field.cursor > value.length) field.cursor = value.length;
+            if (field.anchor > value.length) field.anchor = value.length;
+          }
         }
       }
-      field.onChange = p.onChange !== undefined && p.onChange !== null ? (p.onChange as fn) : null;
-      field.onSubmit = p.onSubmit !== undefined && p.onSubmit !== null ? (p.onSubmit as fn) : null;
+      const change = p.onChange !== undefined ? p.onChange : p.onchange;
+      const submit = p.onSubmit !== undefined ? p.onSubmit : p.onsubmit;
+      field.onChange = change !== undefined && change !== null ? (change as fn) : null;
+      field.onSubmit = submit !== undefined && submit !== null ? (submit as fn) : null;
       return;
     }
     if (tag === "editor") {
@@ -413,6 +426,17 @@ class Runtime {
           list.scrollIntoView();
         }
       }
+      list.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      list.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
+      return;
+    }
+    if (tag === "keyedlist") {
+      const list = node.widget as KeyedListView;
+      list.theme = theme;
+      const keys = p.keys !== undefined ? p.keys as string[] : [];
+      const items = p.items !== undefined ? p.items as string[] : keys;
+      list.setItems(keys, items);
+      if (p.selected !== undefined) list.selectKey(str(p.selected, ""));
       list.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
       list.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
       return;

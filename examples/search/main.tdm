@@ -1,0 +1,89 @@
+// A search field over a scrollable keyed list.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Row,
+  Column,
+  Label,
+  TextInput,
+  KeyedList,
+  useState }
+from "bell";
+
+const allKeys: string[] = [
+  "aurora", "basalt", "cobalt", "delta", "ember", "fjord",
+  "granite", "harbor", "indigo", "juniper", "kelp", "lantern",
+];
+const allLabels: string[] = [
+  "Aurora — northern lights",
+  "Basalt — dark volcanic rock",
+  "Cobalt — deep blue",
+  "Delta — river mouth",
+  "Ember — glowing coal",
+  "Fjord — long inlet",
+  "Granite — speckled stone",
+  "Harbor — sheltered water",
+  "Indigo — violet blue",
+  "Juniper — evergreen shrub",
+  "Kelp — underwater forest",
+  "Lantern — carried light",
+];
+
+fn filteredKeys(query: string): string[] {
+  const out: string[] = [];
+  const needle = query.toLowerCase();
+  for (let i = 0; i < allKeys.length; i++) {
+    if (needle === "" || allLabels[i].toLowerCase().includes(needle)) out.push(allKeys[i]);
+  }
+  return out;
+}
+
+fn filteredLabels(query: string): string[] {
+  const out: string[] = [];
+  const needle = query.toLowerCase();
+  for (let i = 0; i < allLabels.length; i++) {
+    if (needle === "" || allLabels[i].toLowerCase().includes(needle)) out.push(allLabels[i]);
+  }
+  return out;
+}
+
+fn App(): Element {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("aurora");
+  const keys = filteredKeys(query);
+  const labels = filteredLabels(query);
+  let active = selected;
+  let present = false;
+  for (const key of keys) {
+    if (key === selected) present = true;
+  }
+  if (!present && keys.length > 0) active = keys[0];
+  const count = keys.length;
+  const picked = active === "" ? "(nothing selected)" : active;
+  return Box({ title: "bell — search", padding: 1 }, [
+    Column({ gap: 1 }, [
+      Row({ gap: 1 }, [
+        Label({ text: "Search" }),
+        TextInput({
+          value: query,
+          placeholder: "type to filter",
+          grow: true,
+          onChange: (next: string): void => { setQuery(next); },
+        }),
+      ]),
+      Label({ text: String(count) + " of " + String(allKeys.length) + " items · selected: " + picked, dim: true }),
+      KeyedList({
+        keys: keys,
+        items: labels,
+        selected: active,
+        size: 8,
+        onSelect: (key: string): void => { setSelected(key); },
+      }),
+      Label({ text: "arrows move · wheel scrolls · type in the field to filter", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
