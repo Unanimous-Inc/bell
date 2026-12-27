@@ -1,0 +1,69 @@
+// Events as props: a click finds the deepest handler under the pointer, a key
+// bubbles from the focused widget, and an input's change reaches its component.
+
+import { createApp, Element, Box, Column, Label, Button, TextField, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const clicks: string[] = [];
+
+fn ClickView(): Element {
+  return Box({ border: false, title: "click", onClick: () => clicks.push("outer") }, [
+    Box({ border: false, onClick: () => clicks.push("inner") }, [Label({ text: "one" })]),
+    Label({ text: "two" }),
+  ]);
+}
+
+const clickApp = createApp(ClickView);
+clickApp.screen.resize(20, 6);
+clickApp.paint();
+clickApp.dispatch(Event.makeMouse(1, 0, 0, "press", 0));
+clickApp.paint();
+assert(clicks.length === 1 && clicks[0] === "inner", "the inner handler took the click, got " + String(clicks.length));
+clickApp.dispatch(Event.makeMouse(1, 1, 0, "press", 0));
+clickApp.paint();
+assert(clicks.length === 2 && clicks[1] === "outer", "the outer handler took the second click");
+
+const keys: string[] = [];
+
+fn KeyView(): Element {
+  const [typed, setTyped] = useState("");
+  return Column({}, [
+    Label({ text: "typed: " + typed, onKey: (ev: any): boolean => false }),
+    TextField({
+      value: typed,
+      onChange: (value: string): void => { setTyped(value); },
+      onSubmit: (value: string): void => { keys.push("submit:" + value); },
+    }),
+  ]);
+}
+
+const keyApp = createApp(KeyView);
+keyApp.screen.resize(30, 8);
+keyApp.paint();
+assert(keyApp.screen.text().includes("typed: "), "the field started empty");
+keyApp.dispatch(Event.makeText("a", false, false));
+keyApp.paint();
+assert(keyApp.screen.text().includes("typed: a"), "typing reached the state: [" + keyApp.screen.text() + "]");
+keyApp.dispatch(Event.makeKey("return", false, false, false));
+keyApp.paint();
+assert(keys.length === 1 && keys[0] === "submit:a", "return submitted the value");
+
+const taps: string[] = [];
+
+fn ButtonView(): Element {
+  return Column({}, [
+    Button({ text: "go", onClick: () => taps.push("button") }),
+  ]);
+}
+
+const buttonApp = createApp(ButtonView);
+buttonApp.screen.resize(20, 4);
+buttonApp.paint();
+buttonApp.dispatch(Event.makeKey("return", false, false, false));
+buttonApp.paint();
+assert(taps.length === 1 && taps[0] === "button", "return activated the focused button");
+buttonApp.dispatch(Event.makeMouse(1, 0, 0, "press", 0));
+buttonApp.paint();
+assert(taps.length === 2, "a click activated the button too, got " + String(taps.length));
+
+println("0023-events ok");
