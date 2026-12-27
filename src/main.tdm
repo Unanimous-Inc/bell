@@ -82,6 +82,7 @@ export { drawFocusRing } from "./focusring.tdm";
 export { ListView } from "./listview.tdm";
 export { KeyedListView } from "./keyedlist.tdm";
 export { DataTableView } from "./datatable.tdm";
+export { MultiSelectListView } from "./multiselect.tdm";
 export { CommandRegistry, normalizeChord, chordOf } from "./keymap.tdm";
 export { CommandPalette, ChordHints } from "./palette.tdm";
 export { FormState, useForm, FormField, Form } from "./form.tdm";
@@ -111,8 +112,10 @@ export {
   TextField,
   TextInput,
   Editor,
+  TextAreaInput,
   List,
   KeyedList,
+  MultiSelectList,
   DataTable,
   Grid,
   TabStrip,
