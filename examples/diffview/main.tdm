@@ -1,0 +1,87 @@
+// A unified diff of two files (or of two versions of a small config when no
+// files are given): context, added and removed rows under hunk headers, with
+// the changed span highlighted inside the line.
+//
+//   tandem build examples/diffview/main.tdm -o diffview && ./diffview [before] [after]
+//
+// Up/down, the page keys, space, Home and End scroll; q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Row,
+  Label,
+  DiffView,
+  Event,
+  EventKind,
+  useState,
+  useApp }
+from "bell";
+
+const sampleBefore: string[] = [
+  "server {",
+  "  host 127.0.0.1",
+  "  port 8080",
+  "  workers 2",
+  "  log info",
+  "}",
+];
+
+const sampleAfter: string[] = [
+  "server {",
+  "  host 127.0.0.1",
+  "  port 9090",
+  "  workers 4",
+  "  log debug",
+  "  timeout 30",
+  "}",
+];
+
+fn readLines(path: string): string[] {
+  try {
+    return fs.readFile(path).split("\n");
+  } catch (e) {
+    return [];
+  }
+}
+
+const before: string[] = argv.length >= 2 ? readLines(String(argv[0])) : sampleBefore;
+const after: string[] = argv.length >= 2 ? readLines(String(argv[1])) : sampleAfter;
+
+fn App(): Element {
+  const app = useApp();
+  const [state, setState] = useState("diff");
+  return Box({
+    title: "bell — diff",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      Row({ gap: 2, size: 1 }, [
+        Label({ text: "- removed", fg: app.theme.error.fg }),
+        Label({ text: "+ added", fg: app.theme.success.fg }),
+        Label({ text: "@@ hunk", fg: app.theme.accent.fg }),
+      ]),
+      DiffView({
+        before: before,
+        after: after,
+        context: 3,
+        grow: true,
+        onWindow: (start: number, count: number): void => {
+          setState("rows " + String(start) + ".." + String(start + count - 1));
+        },
+      }),
+      Label({ text: state + " · up/down and page keys scroll · q quits", dim: true, size: 1 }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
