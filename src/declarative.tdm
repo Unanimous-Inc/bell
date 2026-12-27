@@ -19,6 +19,7 @@ import { Widget, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
 import { ListView } from "./listview.tdm";
 import { KeyedListView } from "./keyedlist.tdm";
 import { DataTableView } from "./datatable.tdm";
+import { CommandRegistry, normalizeChord } from "./keymap.tdm";
 import { InputField } from "./inputfield.tdm";
 import { TextArea } from "./textarea.tdm";
 import { Table } from "./table.tdm";
@@ -85,6 +86,7 @@ class Runtime {
   focusStarted: boolean = false;
   focusGuard: boolean = false;
   focusRingEnabled: boolean = true;
+  commands: CommandRegistry = new CommandRegistry();
 
   constructor(app: App, rootFn: fn) {
     this.app = app;
@@ -894,6 +896,7 @@ class Runtime {
         }
       }
     }
+    if (event.kind === EventKind.Key && this.commands.handle(event)) return true;
     const path: Node[] = [];
     const focused = this.app.focus.current;
     if (focused !== null) this.pathTo(this.rootNode, focused, path);
@@ -1055,6 +1058,60 @@ export fn useRef(initial: any): any {
 export fn useApp(): App {
   if (activeRuntime === null) throw "useApp was called outside a component render";
   return (activeRuntime as Runtime).app;
+}
+
+// ---- commands and keybindings ------------------------------------------
+
+fn runtimeFor(app: App): Runtime | null {
+  for (const runtime of runtimes) {
+    if (runtime.app === app) return runtime;
+  }
+  return null;
+}
+
+export fn registerCommand(app: App, command: any): string {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return "";
+  return runtime.commands.register(command);
+}
+
+export fn unregisterCommand(app: App, id: string): void {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return;
+  runtime.commands.unregister(id);
+}
+
+export fn commandsOf(app: App): any[] {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return [];
+  return runtime.commands.list();
+}
+
+export fn dispatchChord(app: App, chord: string): boolean {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return false;
+  const entry = runtime.commands.match(normalizeChord(chord));
+  if (entry === null) return false;
+  const run = entry.run;
+  if (run !== undefined && run !== null) {
+    (run as fn)();
+    return true;
+  }
+  return false;
+}
+
+export fn useKeymap(commands: any[]): void {
+  const app = useApp();
+  for (const command of commands) registerCommand(app, command);
+  useEffect((): fn => {
+    const ids: string[] = [];
+    for (const command of commands) {
+      ids.push(registerCommand(app, command));
+    }
+    return (): void => {
+      for (const id of ids) unregisterCommand(app, id);
+    };
+  }, [commands]);
 }
 
 // Wraps a component body so calling the result builds an element instead of

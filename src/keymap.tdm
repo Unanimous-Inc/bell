@@ -1,0 +1,120 @@
+// The global keybinding registry: named commands with an optional chord.
+//
+// A chord is modifiers and a key joined by plus, in the order ctrl, alt,
+// shift, then the key name: "ctrl+p", "ctrl+shift+r", "f1", "escape". The
+// registry is owned per App; the declarative runtime consults it only after the
+// focused widget has had its chance to consume the key, so a text field still
+// gets ctrl+k when it claims it and the registered chord fires everywhere else.
+
+import { Event, EventKind } from "./input.tdm";
+
+export fn normalizeChord(chord: string): string {
+  const text = chord.trim().toLowerCase();
+  if (text === "") return "";
+  const parts = text.split("+");
+  let ctrl = false;
+  let alt = false;
+  let shift = false;
+  let key = "";
+  for (const part of parts) {
+    if (part === "") continue;
+    if (part === "ctrl" || part === "control") ctrl = true;
+    else if (part === "alt" || part === "option" || part === "opt") alt = true;
+    else if (part === "shift") shift = true;
+    else key = part;
+  }
+  let out = "";
+  if (ctrl) out += "ctrl+";
+  if (alt) out += "alt+";
+  if (shift) out += "shift+";
+  return out + key;
+}
+
+export fn chordOf(event: Event): string {
+  if (event.kind !== EventKind.Key) return "";
+  let out = "";
+  if (event.ctrl) out += "ctrl+";
+  if (event.alt) out += "alt+";
+  if (event.shift) out += "shift+";
+  return out + event.name.toLowerCase();
+}
+
+export class CommandRegistry {
+  entries: any[] = [];
+
+  clear(): void {
+    this.entries = [];
+  }
+
+  register(command: any): string {
+    const rawId = command.id;
+    const id = rawId !== undefined && rawId !== null ? String(rawId) : "";
+    const rawChord = command.chord;
+    const chord = rawChord !== undefined && rawChord !== null ? normalizeChord(String(rawChord)) : "";
+    const rawLabel = command.label;
+    const label = rawLabel !== undefined && rawLabel !== null ? String(rawLabel) : id;
+    const rawDescription = command.description;
+    const description = rawDescription !== undefined && rawDescription !== null ? String(rawDescription) : "";
+    const entry: any = {
+      id: id,
+      label: label,
+      chord: chord,
+      description: description,
+      run: command.run,
+    };
+    const kept: any[] = [];
+    let replaced = false;
+    for (const existing of this.entries) {
+      if (id !== "" && existing.id === id) {
+        kept.push(entry);
+        replaced = true;
+      } else {
+        kept.push(existing);
+      }
+    }
+    if (!replaced) kept.push(entry);
+    this.entries = kept;
+    return id;
+  }
+
+  unregister(id: string): void {
+    const kept: any[] = [];
+    for (const entry of this.entries) {
+      if (entry.id !== id) kept.push(entry);
+    }
+    this.entries = kept;
+  }
+
+  list(): any[] {
+    return this.entries.slice();
+  }
+
+  findById(id: string): any {
+    for (const entry of this.entries) {
+      if (entry.id === id) return entry;
+    }
+    return null;
+  }
+
+  match(chord: string): any {
+    if (chord === "") return null;
+    for (const entry of this.entries) {
+      if (entry.chord === chord) return entry;
+    }
+    return null;
+  }
+
+  // Returns true when a registered command ran.
+  handle(event: Event): boolean {
+    if (event.kind !== EventKind.Key || event.release) return false;
+    const chord = chordOf(event);
+    const entry = this.match(chord);
+    if (entry === null) return false;
+    const run = entry.run;
+    if (run !== undefined && run !== null) {
+      (run as fn)();
+      return true;
+    }
+    return false;
+  }
+}

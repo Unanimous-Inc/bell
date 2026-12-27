@@ -1,0 +1,70 @@
+// A command palette over a small set of global chords, with the chord hints in
+// the footer. ctrl+p opens the palette; ctrl+r increments the counter; q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  TextInput,
+  CommandPalette,
+  ChordHints,
+  useApp,
+  useKeymap,
+  useState }
+from "bell";
+
+fn App(): Element {
+  const app = useApp();
+  const [open, setOpen] = useState(false);
+  const [count, setCount] = useState(0);
+  const [note, setNote] = useState("");
+  useKeymap([
+    {
+      id: "palette",
+      label: "Open command palette",
+      chord: "ctrl+p",
+      description: "search and run a command",
+      run: (): void => { setOpen(true); },
+    },
+    {
+      id: "increment",
+      label: "Increment counter",
+      chord: "ctrl+r",
+      description: "add one to the counter",
+      run: (): void => { setCount(count + 1); },
+    },
+    {
+      id: "reset",
+      label: "Reset counter",
+      chord: "ctrl+u",
+      description: "set the counter back to zero",
+      run: (): void => { setCount(0); },
+    },
+    {
+      id: "quit",
+      label: "Quit",
+      chord: "q",
+      description: "exit the program",
+      run: (): void => { app.quit(); },
+    },
+  ]);
+  return Box({ title: "bell — commands", padding: 1 }, [
+    Column({}, [
+      Label({ text: "count: " + String(count), size: 1 }),
+      TextInput({
+        focusKey: "note",
+        value: note,
+        placeholder: "type a note (ctrl+k is the field's own key)",
+        size: 1,
+        onChange: (next: string): void => { setNote(next); },
+      }),
+      Label({ text: "", size: 1 }),
+      ChordHints({}),
+      CommandPalette({ open: open, onClose: (): void => { setOpen(false); } }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();

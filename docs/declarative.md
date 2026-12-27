@@ -322,6 +322,53 @@ the end; an initial value starts with the cursor at its end. `TextField` stays
 the shorter spelling of the same field for forms that only need `value`,
 `onChange` and `onSubmit`.
 
+## Keybindings and the command palette
+
+The runtime owns a per-App command registry. A command is a plain object with
+an `id`, a `label`, a `run` function, and optionally a `chord` and a
+`description`:
+
+```tandem
+useKeymap([
+  {
+    id: "palette",
+    label: "Open command palette",
+    chord: "ctrl+p",
+    description: "search and run a command",
+    run: (): void => setOpen(true),
+  },
+  { id: "reset", label: "Reset", chord: "ctrl+r", run: (): void => setCount(0) },
+])
+```
+
+`useKeymap(commands)` registers the list for the component that calls it and
+unregisters the ids when the component unmounts (or its list changes). The
+lower-level functions are exported too: `registerCommand(app, command)` (returns
+the id, replacing an existing command with the same id),
+`unregisterCommand(app, id)`, `commandsOf(app)`, `dispatchChord(app, chord)`,
+and the helpers `normalizeChord` and `chordOf(event)`.
+
+A chord is modifiers and a key joined by `+` in the order `ctrl`, `alt`,
+`shift`, then the key name (`"ctrl+p"`, `"ctrl+shift+r"`, `"f1"`,
+`"escape"`). Chords are checked after the focused widget has had its chance to
+consume the key, so a `TextInput` keeps the keys it owns — `ctrl+k` still
+deletes to the end of a line while typing — and a registered chord fires
+wherever the focus is otherwise. Keybinding handlers only see key events, not
+typed text, so typing a letter in a field never runs its chord.
+
+`CommandPalette({ open, onClose, title?, placeholder?, width?, height?, size? })`
+is the dialog over those commands: it is a `Dialog` containing a controlled
+`TextInput` for the query and a windowed `KeyedList` of the matching commands.
+Typing filters by label, id, description or chord; up/down move the highlight
+when the list has focus; Enter runs the first match (or the selected row when
+Tab has moved to the list) and closes the dialog; Escape closes it through the
+modal's `onClose`. The palette footer shows the active command's chord.
+
+`ChordHints({ commands?, separator?, dim? })` is the footer line: it lists
+every registered command that has a chord as `chord label`, separated by `·`
+by default. Pass `commands` to show a fixed list, or omit it to read the
+registry on each render.
+
 ## Focus
 
 The declarative runtime owns a focus model in tree order. Every focusable

@@ -82,6 +82,8 @@ export { drawFocusRing } from "./focusring.tdm";
 export { ListView } from "./listview.tdm";
 export { KeyedListView } from "./keyedlist.tdm";
 export { DataTableView } from "./datatable.tdm";
+export { CommandRegistry, normalizeChord, chordOf } from "./keymap.tdm";
+export { CommandPalette, ChordHints } from "./palette.tdm";
 export { InputField } from "./inputfield.tdm";
 export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
@@ -127,5 +129,10 @@ export {
   createApp,
   focusByKey,
   focusedKeyOf,
+  registerCommand,
+  unregisterCommand,
+  commandsOf,
+  dispatchChord,
+  useKeymap,
   statsOf }
 from "./declarative.tdm";
