@@ -353,6 +353,54 @@ an app interval; `auto: false` returns the tick for a caller (or a test) to
 drive, and passing `frame` controls the glyph directly. The spinner is only
 advanced by that tick, so an idle screen still writes nothing.
 
+## Multi-select lists and multi-line text
+
+`MultiSelectList` is the keyed list with a set of selected keys instead of a
+single selection. `active` is the cursor row, `selection` is the array of
+chosen keys and `onSelectionChange(keys)` reports a new set:
+
+```tandem
+MultiSelectList({
+  keys: ids,
+  items: names,
+  active: activeKey,
+  selection: chosenKeys,
+  size: 6,
+  onSelect: (key: string): void => setActiveKey(key),
+  onSelectionChange: (keys: string[]): void => setChosenKeys(keys),
+})
+```
+
+Space or a plain click toggles the active row. Holding Shift while moving
+with the arrows (or Shift+clicking) selects the range from the anchor to the
+new active row; moving the range back shrinks it to the base set that was
+selected when the range began. The set is carried by key, so reordering or
+filtering rows keeps the chosen keys chosen. Each row draws a `☑`/`☐` box and
+the active row keeps the usual selection highlight; `onSelect` is the active
+row key and `onActivate` fires on Return. All the keyed-list windowing metrics
+`onWindow` still apply.
+
+`TextAreaInput` is the declared multi-line text area over the low-level
+`TextArea` (`Editor` is the shorter spelling of the same element):
+
+```tandem
+TextAreaInput({
+  value: note,
+  wrap: true,
+  size: 6,
+  onChange: (next: string): void => setNote(next),
+})
+```
+
+`value` is controlled through `onChange`. With `wrap` on (the default) a long
+logical line is drawn as as many visual rows as the box needs. The cursor is a
+row and code-point column: arrows move left/right and up/down across the
+visual rows keeping the column, Home/End go to the row's edges, PageUp/PageDown
+move a screen, Return inserts a new line, and Backspace/Delete edit around the
+cursor; the viewport scrolls to keep the cursor visible, and a wide glyph
+moves one step. An initial controlled value puts the cursor at its end. The
+low-level `TextArea` widget remains exported unchanged.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks
