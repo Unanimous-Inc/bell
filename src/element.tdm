@@ -235,6 +235,17 @@ export fn MarkdownView(props?: any): Element {
   return make("markdownview", props, null);
 }
 
+// A tree of expandable nodes over the pager's windowed rows: `nodes` is an
+// array of `{ key, label, hasChildren }` (or `TreeItem`s), `selected` is the
+// selected key, `expanded` lists the open keys and `loadChildren(key)` is asked
+// for a node's children the first time it is expanded (the answer is cached).
+// Right/Left (or l/h) expand, collapse and step in or out; Return and space
+// toggle; Up/Down/PageUp/PageDown/Home/End move the selection; `onSelect(key)`,
+// `onToggle(key, open)` and `onWindow(start, count)` report changes.
+export fn TreeView(props?: any): Element {
+  return make("treeview", props, null);
+}
+
 // A dialog on the app's modal stack. `open` controls it; `onClose` sees an
 // escape close.
 export fn Dialog(props?: any, children?: any): Element {
