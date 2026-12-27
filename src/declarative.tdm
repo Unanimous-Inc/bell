@@ -29,6 +29,7 @@ import { Table } from "./table.tdm";
 import { Tabs } from "./tabs.tdm";
 import { SplitPaneView } from "./splitpane.tdm";
 import { LogViewWidget } from "./logview.tdm";
+import { DiffViewWidget } from "./diffview.tdm";
 import { ProgressBar, Spinner } from "./progress.tdm";
 import { LogPane, LogLine } from "./logpane.tdm";
 import { Scroll } from "./scroll.tdm";
@@ -466,6 +467,10 @@ class Runtime {
       node.widget = new LogViewWidget();
       return;
     }
+    if (tag === "diffview") {
+      node.widget = new DiffViewWidget();
+      return;
+    }
     if (tag === "progress") {
       node.widget = new ProgressBar();
       return;
@@ -757,6 +762,19 @@ class Runtime {
       view.onWindow = p.onWindow !== undefined && p.onWindow !== null ? (p.onWindow as fn) : null;
       if (p.lines !== undefined && p.lines !== null) view.setLines(p.lines as string[]);
       if (p.wrap !== undefined && p.wrap !== null) view.setWrapped(p.wrap === true);
+      if (p.follow !== undefined && p.follow !== null) view.setFollow(p.follow === true);
+      if (p.query !== undefined && p.query !== null) view.setQuery(str(p.query, ""));
+      return;
+    }
+    if (tag === "diffview") {
+      const view = node.widget as DiffViewWidget;
+      view.theme = theme;
+      view.onFollowChange = p.onFollowChange !== undefined && p.onFollowChange !== null ? (p.onFollowChange as fn) : null;
+      view.onMatchChange = p.onMatchChange !== undefined && p.onMatchChange !== null ? (p.onMatchChange as fn) : null;
+      view.onWindow = p.onWindow !== undefined && p.onWindow !== null ? (p.onWindow as fn) : null;
+      const before = p.before !== undefined && p.before !== null ? p.before as string[] : [];
+      const after = p.after !== undefined && p.after !== null ? p.after as string[] : [];
+      view.setSides(before, after, p.context !== undefined ? intOf(p.context, 3) : 3);
       if (p.follow !== undefined && p.follow !== null) view.setFollow(p.follow === true);
       if (p.query !== undefined && p.query !== null) view.setQuery(str(p.query, ""));
       return;
