@@ -25,7 +25,7 @@ import {
   ansi,
   ATTR_BOLD,
   clip }
-from "../../src/main.tdm";
+from "bell";
 
 const app = new App({ mouse: false });
 

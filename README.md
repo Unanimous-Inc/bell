@@ -259,14 +259,27 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
 - **counter** — the smallest declarative program: `Box`, `Label`, `Button`,
   `useState`, `onKey` and a theme.
 
-Four programs that exercise the widgets and the low-level API directly:
+Eight programs that exercise the widgets and the low-level API directly:
+
 
 ```sh
-tandem build examples/file-browser/main.tdm -o /tmp/files && /tmp/files
-tandem build examples/form/main.tdm         -o /tmp/form  && /tmp/form
-tandem build examples/live-table/main.tdm   -o /tmp/table && /tmp/table
-tandem build examples/frametime/main.tdm    -o /tmp/time  && /tmp/time
+tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
+tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
+tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files
+tandem build examples/form/main.tdm         -o /tmp/form   && /tmp/form
+tandem build examples/frametime/main.tdm    -o /tmp/time   && /tmp/time
+tandem build examples/gallery/main.tdm      -o /tmp/gallery && /tmp/gallery
+tandem build examples/layout/main.tdm       -o /tmp/layout && /tmp/layout
+tandem build examples/live-table/main.tdm   -o /tmp/table  && /tmp/table
 ```
+
+- **cells**: the smallest thing bell draws. A frame of cells, a box and a
+  counter that only repaints when the counter changes. Space asks for a frame,
+  `r` repaints everything.
+
+- **events**: every kind of event bell reports as it arrives: a key with its
+  modifiers, the character that is text, a pointer press and drag, a paste,
+  focus and a resize.
 
 - **file-browser** — a directory in a `ListView` beside a panel that previews
   the selection: type, size, path, the first lines of a text file or the head of
@@ -274,21 +287,28 @@ tandem build examples/frametime/main.tdm    -o /tmp/time  && /tmp/time
   the key that has a meaning for the whole program is claimed before the
   focused widget sees it.
 
-- **form** — two `InputField`s, a `Tabs` row for the role, a checkbox and a
-  note, with validation on submit: a bad address keeps the form open, marks the
-  field and shows the reason, and a good one fills the panel that says what
-  would be sent. Tab and shift-tab walk the ring, space toggles, return
-  submits.
-
-- **live-table** — a table of four services whose latency and error rate move
-  every 400 ms while a spinner turns and a `ProgressBar` shows the window: a
-  timer that asks for a frame, sorting the program owns, a paused feed, no
-  redraw at all when nothing changed.
+- **form**: three `InputField`s (name, email, note), a `Tabs` row for the
+  role and a notification switch, with validation on submit: a bad address
+  keeps the form open, marks the field and shows the reason, and a good one
+  fills the panel that says what would be sent. Tab and shift-tab walk the
+  ring, space toggles, return submits.
 
 - **frametime** — a progress bar animated at a fixed rate with a settled frame
   budget, measuring every frame from before the layout to after the write. It
   prints the frame count, the mean, the p95 and the worst frame when you press
   `q`; `docs/frame-timings.md` records what it measured on a real terminal.
+
+- **gallery**: every widget on one screen: tabs, a list, a table-free pane of
+  fields, a progress bar, a spinner, a log, a modal, a confirm and a toast.
+
+- **layout**: a screen made of constraints rather than arithmetic. Two rows of
+  chrome, a sidebar that is fixed while there is room for it, and a pane that
+  takes what is left.
+
+- **live-table**: a table of four services whose latency and error rate move
+  every 400 ms while a spinner turns and a `ProgressBar` shows the window. A
+  timer that asks for a frame, sorting the program owns, a paused feed, no
+  redraw at all when nothing changed.
 
 The captures in `docs/frames/` come from `tools/ptyrun.py` driving the built
 binaries in a pty, so each frame is what the program actually drew.
