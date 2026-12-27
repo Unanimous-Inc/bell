@@ -23,7 +23,7 @@ import {
   Edges,
   fixed,
   flex }
-from "../../src/main.tdm";
+from "bell";
 
 const app = new App({ mouse: true, paste: true });
 const theme = Theme.dark();
