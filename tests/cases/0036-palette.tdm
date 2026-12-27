@@ -1,0 +1,77 @@
+// CommandPalette: a chord opens the palette, typing filters the registered
+// commands, Enter runs the highlighted match and closes the dialog, Escape
+// closes without running, and the footer shows the chord hints.
+
+import { createApp, Element, Box, Column, Label, CommandPalette, ChordHints, useState, useKeymap } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const hits: string[] = [];
+
+fn View(): Element {
+  const [open, setOpen] = useState(false);
+  const [last, setLast] = useState("none");
+  useKeymap([
+    { id: "palette", label: "Open palette", chord: "ctrl+p", description: "show commands", run: (): void => { setOpen(true); } },
+    { id: "alpha", label: "Alpha action", chord: "ctrl+a", description: "the first action", run: (): void => { hits.push("alpha"); setLast("alpha"); } },
+    { id: "beta", label: "Beta action", chord: "ctrl+b", description: "the second action", run: (): void => { hits.push("beta"); setLast("beta"); } },
+    { id: "tests", label: "Run tests", chord: "ctrl+t", description: "run the suite", run: (): void => { hits.push("tests"); setLast("tests"); } },
+  ]);
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Label({ text: "last=" + last, size: 1 }),
+      ChordHints({}),
+      CommandPalette({ open: open, onClose: (): void => { setOpen(false); } }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(66, 18);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("last=none"), "the app drew: [" + text + "]");
+assert(text.includes("ctrl+p Open palette") && text.includes("ctrl+b Beta action"), "the footer shows the chord hints: [" + text + "]");
+
+app.dispatch(Event.makeKey("p", true, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Commands") && text.includes("Open palette") && text.includes("Alpha action"), "ctrl+p opened the palette: [" + text + "]");
+assert(text.includes("Beta action") && text.includes("Run tests"), "every registered command is listed");
+
+app.dispatch(Event.makeText("b", false, false));
+app.dispatch(Event.makeText("e", false, false));
+app.dispatch(Event.makeText("t", false, false));
+app.dispatch(Event.makeText("a", false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Beta action"), "typing filtered to the match: [" + text + "]");
+assert(!text.includes("Alpha action") && !text.includes("Run tests"), "non-matching commands are hidden: [" + text + "]");
+
+app.dispatch(Event.makeKey("return", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(hits.length === 1 && hits[0] === "beta", "Enter ran the matching command, got " + String(hits.length));
+assert(!text.includes("Commands"), "running a command closed the palette: [" + text + "]");
+assert(text.includes("last=beta"), "the command's state change landed: [" + text + "]");
+
+app.dispatch(Event.makeKey("p", true, false, false));
+app.paint();
+app.paint();
+app.dispatch(Event.makeText("r", false, false));
+app.dispatch(Event.makeText("u", false, false));
+app.dispatch(Event.makeText("n", false, false));
+app.paint();
+assert(app.screen.text().includes("Run tests"), "the second query filters: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(!text.includes("Commands"), "Escape closed the palette: [" + text + "]");
+assert(hits.length === 1, "Escape did not run a command, got " + String(hits.length));
+
+app.dispatch(Event.makeKey("p", true, false, false));
+app.paint();
+app.dispatch(Event.makeText("z", false, false));
+app.paint();
+assert(app.screen.text().includes("no matching command"), "an empty filter result says so: [" + app.screen.text() + "]");
+
+println("0036-palette ok");
