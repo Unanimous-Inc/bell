@@ -86,6 +86,9 @@ export { CommandRegistry, normalizeChord, chordOf } from "./keymap.tdm";
 export { CommandPalette, ChordHints } from "./palette.tdm";
 export { FormState, useForm, FormField, Form } from "./form.tdm";
 export { required, minLength, email, all } from "./validate.tdm";
+export { NotificationEntry, NotificationQueue } from "./notify.tdm";
+export { useAnimator } from "./animator.tdm";
+export { NotificationStack, Activity } from "./transient.tdm";
 export { InputField } from "./inputfield.tdm";
 export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
@@ -136,5 +139,11 @@ export {
   commandsOf,
   dispatchChord,
   useKeymap,
+  notify,
+  notificationsOf,
+  dismissNotification,
+  clearNotifications,
+  advanceNotifications,
+  setNotificationDismissKey,
   statsOf }
 from "./declarative.tdm";

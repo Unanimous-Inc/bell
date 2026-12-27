@@ -19,7 +19,8 @@ import { Widget, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
 import { ListView } from "./listview.tdm";
 import { KeyedListView } from "./keyedlist.tdm";
 import { DataTableView } from "./datatable.tdm";
-import { CommandRegistry, normalizeChord } from "./keymap.tdm";
+import { CommandRegistry, normalizeChord, chordOf } from "./keymap.tdm";
+import { NotificationQueue } from "./notify.tdm";
 import { InputField } from "./inputfield.tdm";
 import { TextArea } from "./textarea.tdm";
 import { Table } from "./table.tdm";
@@ -87,6 +88,7 @@ class Runtime {
   focusGuard: boolean = false;
   focusRingEnabled: boolean = true;
   commands: CommandRegistry = new CommandRegistry();
+  notifications: NotificationQueue = new NotificationQueue();
 
   constructor(app: App, rootFn: fn) {
     this.app = app;
@@ -99,6 +101,13 @@ class Runtime {
     this.rootNode.hooks = [];
     this.app.focus.onChange = (widget: Widget | null): void => {
       this.noteFocusWidget(widget);
+    };
+  }
+
+  wireNotifications(): void {
+    this.notifications.onChange = (): void => {
+      this.needsRender = true;
+      this.app.requestFrame();
     };
   }
 
@@ -896,6 +905,13 @@ class Runtime {
         }
       }
     }
+    if (event.kind === EventKind.Key && !event.release) {
+      const queue = this.notifications;
+      if (queue.count() > 0 && queue.dismissChord !== "" && chordOf(event) === queue.dismissChord) {
+        queue.dismissLatest();
+        return true;
+      }
+    }
     if (event.kind === EventKind.Key && this.commands.handle(event)) return true;
     const path: Node[] = [];
     const focused = this.app.focus.current;
@@ -1129,6 +1145,7 @@ export fn createApp(root: fn, options?: any): App {
   const app = new App(opts);
   if (opts.theme !== undefined) app.theme = opts.theme as Theme;
   const runtime = new Runtime(app, root);
+  runtime.wireNotifications();
   runtime.focusRingEnabled = opts.focusRing !== false;
   runtimes.push(runtime);
   app.root = new RuntimeRoot(runtime);
@@ -1159,6 +1176,49 @@ export fn focusedKeyOf(app: App): string {
     }
   }
   return "";
+}
+
+export fn notify(app: App, message: string, severity: string = "info", durationMs: number = 3000): number {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return 0;
+  const id = runtime.notifications.add(message, severity, durationMs);
+  if (durationMs > 0) {
+    app.setTimeout((): void => {
+      runtime.notifications.dismiss(id);
+    }, durationMs);
+  }
+  return id;
+}
+
+export fn notificationsOf(app: App): any[] {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return [];
+  return runtime.notifications.list();
+}
+
+export fn dismissNotification(app: App, id: number = -1): boolean {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return false;
+  return runtime.notifications.dismiss(id);
+}
+
+export fn clearNotifications(app: App): void {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return;
+  runtime.notifications.clear();
+}
+
+// Test-clock hook: advance every notification's remaining lifetime by `ms`.
+export fn advanceNotifications(app: App, ms: number): void {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return;
+  runtime.notifications.advance(ms);
+}
+
+export fn setNotificationDismissKey(app: App, chord: string): void {
+  const runtime = runtimeFor(app);
+  if (runtime === null) return;
+  runtime.notifications.dismissChord = normalizeChord(chord);
 }
 
 export fn statsOf(app: App): any {

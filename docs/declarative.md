@@ -322,6 +322,37 @@ the end; an initial value starts with the cursor at its end. `TextField` stays
 the shorter spelling of the same field for forms that only need `value`,
 `onChange` and `onSubmit`.
 
+## Transient UI: notifications and activity
+
+`notify(app, message, severity?, durationMs?)` pushes a message onto the app's
+notification queue and returns its id. The severity is `"info"` (default),
+`"success"`, `"warning"` or `"error"`; a positive `durationMs` (default 3000)
+auto-dismisses in real time and a `0` duration is sticky.
+
+```tandem
+notify(app, "Settings saved", "success", 2500);
+notify(app, "Upload failed", "error", 6000);
+```
+
+`NotificationStack({ maxVisible?, dismissKey? })` draws the newest
+`maxVisible` entries (default 3), each with its severity icon and colour, and
+opts into a global key that dismisses the newest entry (for example
+`dismissKey: "escape"`). The queue lives on the app and can be driven from
+anywhere with `notificationsOf(app)`, `dismissNotification(app, id?)` (no id
+dismisses the newest), `clearNotifications(app)` and
+`setNotificationDismissKey(app, chord)`. For deterministic tests,
+`advanceNotifications(app, ms)` advances the queue's logical clock by `ms`,
+expiring every entry whose remaining time runs out — the same removal the
+real timer performs.
+
+`Activity({ label?, progress?, progressLabel?, frame?, interval?, auto? })`
+is the spinner/progress indicator: it draws the spinner (and optional
+progress bar) and animates through the `useAnimator(intervalMs, auto)` hook,
+whose tick advances the frame. `auto: true` (the default) drives the tick from
+an app interval; `auto: false` returns the tick for a caller (or a test) to
+drive, and passing `frame` controls the glyph directly. The spinner is only
+advanced by that tick, so an idle screen still writes nothing.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks

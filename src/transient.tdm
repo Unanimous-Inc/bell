@@ -1,0 +1,64 @@
+// Transient interface pieces: the notification stack and the activity
+// indicator. Both live over the existing declarative widgets: the stack is a
+// column of labels from the app's notification queue, and Activity combines the
+// spinner with an optional progress bar, driven by the animator tick.
+
+import { Element, Row, Column, Label, Loader, Progress } from "./element.tdm";
+import { component, useApp, notificationsOf, setNotificationDismissKey } from "./declarative.tdm";
+import { useAnimator } from "./animator.tdm";
+
+fn ActivityBody(props: any): Element {
+  const givenFrame = props.frame;
+  const controlled = givenFrame !== undefined && givenFrame !== null;
+  const interval = props.interval !== undefined && props.interval !== null ? Number(props.interval) : 120;
+  const auto = props.auto !== false && !controlled;
+  const anim = useAnimator(interval, auto);
+  const frame = controlled ? Number(givenFrame) : Number(anim.frame);
+  const label = props.label !== undefined && props.label !== null ? String(props.label) : "";
+  const kids: Element[] = [Loader({ label: label, frame: frame })];
+  if (props.progress !== undefined && props.progress !== null) {
+    kids.push(Progress({
+      value: Number(props.progress),
+      label: props.progressLabel !== undefined && props.progressLabel !== null ? String(props.progressLabel) : "",
+      grow: true,
+    }));
+  }
+  return Row({ gap: 1 }, kids);
+}
+
+export const Activity: fn = component(ActivityBody);
+
+fn NotificationStackBody(props: any): Element {
+  const app = useApp();
+  const dismissKey = props.dismissKey !== undefined && props.dismissKey !== null ? String(props.dismissKey) : "";
+  setNotificationDismissKey(app, dismissKey);
+  const list = notificationsOf(app);
+  const rawMax = props.maxVisible;
+  const maxVisible = rawMax !== undefined && rawMax !== null ? Math.max(1, Number(rawMax)) : 3;
+  const start = list.length > maxVisible ? list.length - maxVisible : 0;
+  const rows: Element[] = [];
+  for (let i = start; i < list.length; i++) {
+    const entry = list[i];
+    const severity = String(entry.severity ?? "info");
+    let icon = "•";
+    let color = app.theme.accent.fg;
+    if (severity === "success") {
+      icon = "✔";
+      color = app.theme.success.fg;
+    } else if (severity === "warning") {
+      icon = "⚠";
+      color = app.theme.warning.fg;
+    } else if (severity === "error") {
+      icon = "✖";
+      color = app.theme.error.fg;
+    }
+    rows.push(Label({
+      text: icon + " " + String(entry.message ?? ""),
+      fg: color,
+      bold: severity === "error",
+    }));
+  }
+  return Column({}, rows);
+}
+
+export const NotificationStack: fn = component(NotificationStackBody);

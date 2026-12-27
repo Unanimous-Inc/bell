@@ -1,0 +1,103 @@
+// The notification queue: an app-level list of timed messages.
+//
+// Each entry has an id, a message, a severity and a remaining lifetime. Time is
+// logical on the queue: the real loop schedules a timer per notification, and a
+// test drives the same removal by calling `advance(ms)` for its test clock.
+// `maxVisible` is a view decision; the queue keeps every entry until it expires
+// or is dismissed.
+
+export class NotificationEntry {
+  id: number = 0;
+  message: string = "";
+  severity: string = "info";
+  remainingMs: number = 0;
+  durationMs: number = 0;
+
+  constructor(id: number, message: string, severity: string, durationMs: number) {
+    this.id = id;
+    this.message = message;
+    this.severity = severity;
+    this.durationMs = durationMs;
+    this.remainingMs = durationMs;
+  }
+}
+
+export class NotificationQueue {
+  entries: NotificationEntry[] = [];
+  nextId: number = 1;
+  dismissChord: string = "";
+  onChange: (() => void) | null = null;
+
+  add(message: string, severity: string, durationMs: number): number {
+    const id = this.nextId;
+    this.nextId++;
+    this.entries.push(new NotificationEntry(id, message, severity, durationMs));
+    this.changed();
+    return id;
+  }
+
+  list(): NotificationEntry[] {
+    return this.entries.slice();
+  }
+
+  count(): number {
+    return this.entries.length;
+  }
+
+  latest(): NotificationEntry | null {
+    if (this.entries.length === 0) return null;
+    return this.entries[this.entries.length - 1];
+  }
+
+  dismiss(id: number): boolean {
+    if (id < 0) return this.dismissLatest();
+    const kept: NotificationEntry[] = [];
+    let removed = false;
+    for (const entry of this.entries) {
+      if (entry.id === id) removed = true;
+      else kept.push(entry);
+    }
+    if (!removed) return false;
+    this.entries = kept;
+    this.changed();
+    return true;
+  }
+
+  dismissLatest(): boolean {
+    if (this.entries.length === 0) return false;
+    this.entries.pop();
+    this.changed();
+    return true;
+  }
+
+  clear(): void {
+    if (this.entries.length === 0) return;
+    this.entries = [];
+    this.changed();
+  }
+
+  // Advance the logical clock: every timed entry loses `ms`, and the ones
+  // whose time ran out leave. Sticky entries (durationMs <= 0) stay.
+  advance(ms: number): void {
+    if (ms <= 0 || this.entries.length === 0) return;
+    const kept: NotificationEntry[] = [];
+    let changed = false;
+    for (const entry of this.entries) {
+      if (entry.durationMs <= 0) {
+        kept.push(entry);
+        continue;
+      }
+      entry.remainingMs -= ms;
+      if (entry.remainingMs > 0) kept.push(entry);
+      else changed = true;
+    }
+    if (kept.length !== this.entries.length) changed = true;
+    this.entries = kept;
+    if (changed) this.changed();
+  }
+
+  changed(): void {
+    const cb = this.onChange;
+    if (cb !== null) cb();
+  }
+}

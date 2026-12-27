@@ -1,0 +1,38 @@
+// Activity: a spinner with an optional progress bar, advanced by the animator
+// tick from useAnimator.
+
+import { createApp, Element, Box, Column, Activity, useAnimator } from "../../src/main.tdm";
+
+let tickAnim: (() => void) | null = null;
+
+fn View(): Element {
+  const anim = useAnimator(100, false);
+  tickAnim = anim.tick;
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Activity({ label: "Loading", frame: anim.frame }),
+      Activity({ label: "Copying", progress: 0.5, frame: anim.frame }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(50, 10);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("⠋") && text.includes("Loading"), "the spinner started on frame 0: [" + text + "]");
+assert(text.includes("Copying") && text.includes("50%"), "the progress bar drew at 50 percent: [" + text + "]");
+
+const tick = tickAnim as () => void;
+tick();
+app.paint();
+text = app.screen.text();
+assert(text.includes("⠙"), "one tick advanced the spinner: [" + text + "]");
+assert(!text.includes("⠋"), "the old frame is gone: [" + text + "]");
+
+tick();
+app.paint();
+text = app.screen.text();
+assert(text.includes("⠹"), "two ticks reached the third frame: [" + text + "]");
+
+println("0041-activity ok");
