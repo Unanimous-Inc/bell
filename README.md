@@ -55,6 +55,7 @@ functions return data; the runtime turns them into widgets.
 | `DiffView` | A unified diff of two line lists: added/removed/context styling, inline changed spans, hunk headers with counts. |
 | `MarkdownView` | A markdown document rendered to rows: headings, wrapped paragraphs, lists, code blocks, quotes, inline spans and rules. |
 | `TreeView` | Expandable nodes with indent guides, lazy children, keyboard expand/collapse and a selected-row highlight. |
+| `ComboBox` | An input with an inline filtered list: type-to-filter with match highlighting, arrow/Enter/Escape keys, a pick hint, a no-match row and `onPick`. |
 | `Dialog` | A modal on the app's modal stack, opened by `open`. |
 | `Use` | The escape hatch: place a low-level `Widget` in a declarative tree. |
 
@@ -317,6 +318,10 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
   through `loadChildren`, files are leaves, and the keys walk, expand and
   collapse the tree.
 
+- **combobox** — a `ComboBox` over a list of cities: type to filter with the
+  matched text highlighted, arrows move the highlight, Enter picks and Escape
+  closes the list.
+
 - **layout** — a screen made of constraints rather than arithmetic: two rows of
   chrome, a sidebar that is fixed while there is room for it, and a pane that
   takes what is left. Resize the window and every rectangle is resolved again.
@@ -360,6 +365,7 @@ tandem build examples/pager/main.tdm        -o /tmp/pager && /tmp/pager
 tandem build examples/diffview/main.tdm     -o /tmp/diffview && /tmp/diffview
 tandem build examples/markdown/main.tdm     -o /tmp/markdown && /tmp/markdown
 tandem build examples/tree/main.tdm         -o /tmp/tree && /tmp/tree
+tandem build examples/combobox/main.tdm     -o /tmp/combo && /tmp/combo
 tandem build examples/layout/main.tdm       -o /tmp/layout && /tmp/layout
 tandem build examples/gallery/main.tdm      -o /tmp/gallery && /tmp/gallery
 tandem build examples/live-table/main.tdm   -o /tmp/table  && /tmp/table
