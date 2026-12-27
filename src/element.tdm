@@ -125,6 +125,13 @@ export fn Editor(props?: any): Element {
   return make("editor", props, null);
 }
 
+// The declared multi-line text area: controlled `value` through `onChange`,
+// soft `wrap` on by default, and the low-level TextArea's cursor movement
+// (arrows across visual rows, home/end, page keys, return, backspace/delete).
+export fn TextAreaInput(props?: any): Element {
+  return make("editor", props, null);
+}
+
 // A selectable list. `selected` is the index, `onSelect` reports moves,
 // `onActivate` reports return or a click on the selected row. For a large
 // virtual model pass `rowCount`, `keyAt(index)` and `itemAt(index)` instead of
@@ -138,6 +145,13 @@ export fn List(props?: any): Element {
 // keep the selection visible, including after a reorder or filter.
 export fn KeyedList(props?: any): Element {
   return make("keyedlist", props, null);
+}
+
+// A multi-select keyed list: `selection` is the set of selected keys and
+// `onSelectionChange(keys)` reports toggles (Space or click) and Shift ranges
+// (Shift+arrows or Shift+click); `active`/`onSelect` track the cursor row.
+export fn MultiSelectList(props?: any): Element {
+  return make("multiselect", props, null);
 }
 
 // A table: `columns`, `rows`, optional `widths`, selection and sort hooks.

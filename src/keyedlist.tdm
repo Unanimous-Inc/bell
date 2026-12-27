@@ -322,6 +322,11 @@ export class KeyedListView extends Widget {
     return false;
   }
 
+  // What one visible row shows; a subclass can prefix a checkbox or marker.
+  rowText(index: number): string {
+    return " " + this.itemOf(index);
+  }
+
   render(buf: Buffer): void {
     if (this.rect.empty) return;
     const rows = this.viewportRows();
@@ -337,11 +342,10 @@ export class KeyedListView extends Widget {
       const isSelected = index === selected;
       const style = isSelected ? this.theme.selection : this.theme.text;
       const background = isSelected ? this.theme.selection.bg : this.rowBackground;
-      const label = this.itemOf(index);
       buf.setPadded(
         this.rect.x,
         this.rect.y + row,
-        " " + label,
+        this.rowText(index),
         width,
         new Style(style.fg, background, style.attrs)
       );

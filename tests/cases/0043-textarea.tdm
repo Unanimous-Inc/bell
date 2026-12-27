@@ -1,0 +1,72 @@
+// TextAreaInput: controlled multi-line text, wrapping, and cursor movement
+// through the low-level TextArea.
+
+import { createApp, Element, Box, Column, Label, TextAreaInput, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  const [text, setText] = useState("hello world");
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Label({ text: "text=" + text, size: 1 }),
+      TextAreaInput({
+        value: text,
+        wrap: true,
+        size: 5,
+        onChange: (next: string): void => { setText(next); },
+      }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(40, 14);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("text=hello world"), "the controlled value drew: [" + text + "]");
+
+app.dispatch(Event.makeText("!", false, false));
+app.paint();
+assert(app.screen.text().includes("text=hello world!"), "typing appended at the initial cursor: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("left", false, false, false));
+app.dispatch(Event.makeKey("left", false, false, false));
+app.dispatch(Event.makeText("X", false, false));
+app.paint();
+assert(app.screen.text().includes("text=hello worlXd!"), "left twice then typing inserted in place: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("delete", false, false, false));
+app.paint();
+assert(app.screen.text().includes("text=hello worlX!"), "delete removed the character under the cursor: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.dispatch(Event.makeText(">", false, false));
+app.paint();
+assert(app.screen.text().includes("text=>hello worlX!"), "home moved to the start of the line: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.dispatch(Event.makeKey("return", false, false, false));
+app.dispatch(Event.makeText("s", false, false));
+app.dispatch(Event.makeText("e", false, false));
+app.dispatch(Event.makeText("c", false, false));
+app.dispatch(Event.makeText("o", false, false));
+app.dispatch(Event.makeText("n", false, false));
+app.dispatch(Event.makeText("d", false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes(">hello worlX!"), "the first line kept its text: [" + text + "]");
+assert(text.includes("second"), "return opened a second line: [" + text + "]");
+
+fn LongView(): Element {
+  return Box({ border: false, padding: 1 }, [
+    TextAreaInput({ value: "abcdefghijklmnopqrstuvwxyz0123456789", wrap: true, size: 4 }),
+  ]);
+}
+
+const wide = createApp(LongView, { focusRing: false });
+wide.screen.resize(24, 8);
+wide.paint();
+let wrapped = wide.screen.text();
+assert(wrapped.includes("abcdefghijklmnopqrstu") && wrapped.includes("vwxyz0123456789"), "the long line wrapped into visual rows: [" + wrapped + "]");
+
+println("0043-textarea ok");

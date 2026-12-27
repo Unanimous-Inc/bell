@@ -1,0 +1,47 @@
+// A checklist and a note: MultiSelectList toggles and range-selects tasks by
+// key, and TextAreaInput edits a wrapping multi-line note.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  MultiSelectList,
+  TextAreaInput,
+  useState }
+from "bell";
+
+const taskKeys: string[] = ["inbox", "write", "review", "ship"];
+const taskItems: string[] = ["Clear the inbox", "Write the note", "Review changes", "Ship the release"];
+
+fn App(): Element {
+  const [active, setActive] = useState("inbox");
+  const [chosen, setChosen] = useState(["write"]);
+  const [note, setNote] = useState("Draft note.\nThe second line starts here and keeps going so it wraps at the edge of the box.");
+  return Box({ title: "bell — notes", padding: 1 }, [
+    Column({}, [
+      Label({ text: "Tasks" }),
+      MultiSelectList({
+        keys: taskKeys,
+        items: taskItems,
+        active: active,
+        selection: chosen,
+        size: 4,
+        onSelect: (key: string): void => { setActive(key); },
+        onSelectionChange: (keys: string[]): void => { setChosen(keys); },
+      }),
+      Label({ text: "selected tasks: " + String(chosen.length) + " · Space toggles · Shift+arrows select a range", dim: true }),
+      Label({ text: "Note" }),
+      TextAreaInput({
+        value: note,
+        wrap: true,
+        size: 6,
+        onChange: (next: string): void => { setNote(next); },
+      }),
+      Label({ text: "active task: " + active + " · arrows / home / end / return edit the note", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
