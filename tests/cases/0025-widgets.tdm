@@ -1,0 +1,59 @@
+// The widget elements over the low-level controls: a list and a tab strip take
+// the focus ring and report selection, and the read-only widgets draw.
+
+import { createApp, Element, Column, Label, List, Grid, TabStrip, Progress, Log, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  const [sel, setSel] = useState(0);
+  const [tab, setTab] = useState(0);
+  const [row, setRow] = useState(0);
+  return Column({}, [
+    Label({ text: "sel=" + String(sel) + " tab=" + String(tab) + " row=" + String(row), size: 1 }),
+    List({
+      items: ["alpha", "beta", "gamma"],
+      selected: sel,
+      onSelect: (i: number): void => { setSel(i); },
+      size: 3,
+    }),
+    TabStrip({
+      labels: ["One", "Two"],
+      active: tab,
+      onSelect: (i: number): void => { setTab(i); },
+      size: 1,
+    }),
+    Grid({
+      columns: ["key", "value"],
+      rows: [["a", "1"], ["b", "2"]],
+      selected: row,
+      onSelect: (i: number): void => { setRow(i); },
+      size: 4,
+    }),
+    Progress({ value: 0.5, label: "half", size: 1 }),
+    Log({ lines: ["first line", "second line"], size: 2 }),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(40, 14);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("sel=0 tab=0 row=0"), "initial state: [" + text + "]");
+assert(text.includes("alpha") && text.includes("One") && text.includes("key"), "the list, tabs and grid drew: [" + text + "]");
+assert(text.includes("first line"), "the log drew: [" + text + "]");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+assert(app.screen.text().includes("sel=1"), "down moved the list selection: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+assert(app.screen.text().includes("tab=1"), "the tab strip took the focus and moved: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+assert(app.screen.text().includes("row=1"), "the grid took the focus and moved: [" + app.screen.text() + "]");
+
+println("0025-widgets ok");
