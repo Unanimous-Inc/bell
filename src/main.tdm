@@ -99,6 +99,7 @@ export { LogViewWidget } from "./logview.tdm";
 export { DiffViewWidget } from "./diffview.tdm";
 export { MarkdownViewWidget } from "./markdownview.tdm";
 export { TreeViewWidget, TreeItem } from "./treeview.tdm";
+export { ComboBoxWidget } from "./combobox.tdm";
 export { Spinner, ProgressBar } from "./progress.tdm";
 export { LogPane, LogLine } from "./logpane.tdm";
 export { Scroll, drawScrollbar } from "./scroll.tdm";
@@ -134,6 +135,7 @@ export {
   DiffView,
   MarkdownView,
   TreeView,
+  ComboBox,
   Dialog,
   Use }
 from "./element.tdm";

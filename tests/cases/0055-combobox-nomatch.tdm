@@ -1,0 +1,65 @@
+// ComboBox over more options than maxRows: the list window follows the
+// highlight, a click picks the clicked row, and a query with no matches shows
+// the no-match row until Escape hides it.
+
+import { createApp, Element, Column, Label, ComboBox, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const options: string[] = [];
+for (let i = 0; i < 20; i++) options.push((i < 10 ? "item 0" : "item ") + String(i));
+
+fn View(): Element {
+  const [value, setValue] = useState("");
+  const [picked, setPicked] = useState("");
+  return Column({}, [
+    Label({
+      text: "value=" + value + " picked=" + picked + ";",
+      size: 1,
+    }),
+    ComboBox({
+      options: options,
+      maxRows: 4,
+      grow: true,
+      onChange: (next: string): void => { setValue(next); },
+      onPick: (next: string): void => { setPicked(next); },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 12);
+app.paint();
+
+app.dispatch(Event.makeText("item 1", false, false));
+app.paint();
+let text = app.screen.text();
+assert(text.includes("1 of 10 · Enter picks item 10"), "ten options match: [" + text + "]");
+assert(text.includes("item 10") && text.includes("item 13"), "the window shows the first four matches: [" + text + "]");
+assert(!text.includes("item 14"), "the fifth match is below the window: [" + text + "]");
+
+for (let i = 0; i < 5; i++) app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("6 of 10 · Enter picks item 15"), "five Downs reached item 15: [" + text + "]");
+assert(text.includes("▸ item 15"), "the highlight is on the fifteenth: [" + text + "]");
+assert(text.includes("item 12") && !text.includes("item 10"), "the window scrolled to keep it in view: [" + text + "]");
+
+app.dispatch(Event.makeMouse(4, 2, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(text.includes("value=item 12 picked=item 12;"), "the click picked the top visible row: [" + text + "]");
+assert(text.includes("list closed · Down opens it"), "the list closed after the click: [" + text + "]");
+
+app.dispatch(Event.makeText("zzz", false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("value=item 12zzz picked=item"), "typing edited the picked value: [" + text + "]");
+assert(text.includes("no matches"), "a query with no match shows the no-match row: [" + text + "]");
+assert(!text.includes("item 19"), "no stale rows remain: [" + text + "]");
+
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(!text.includes("no matches"), "Escape hid the no-match row: [" + text + "]");
+assert(text.includes("list closed · Down opens it"), "Escape closed the list: [" + text + "]");
+print("0055-combobox-nomatch ok");

@@ -1,0 +1,269 @@
+// A combobox: a text field with an inline filtered list under it.
+//
+// The field takes the typing: every change re-filters the options by a
+// case-insensitive substring of their labels, reopens the list and reports the
+// new text through `onChange(value)`. A row of the list is drawn per match
+// (`▸ ` on the highlighted row, two spaces on the others) with the matched
+// text drawn in the accent style; when nothing matches, a `no matches` row is
+// shown instead. A hint row at the bottom says which match is highlighted and
+// what Enter would pick.
+//
+// Keys: Down/Up (and j/k) move the highlighted row (and reopen a closed list),
+// Enter picks the highlighted row, Escape closes the list. A click on a row
+// picks it; the wheel scrolls the list. Picking writes the label into the
+// field, closes the list, calls `onChange(value)` when the text changed and
+// then `onPick(value)`.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { Style, ATTR_BOLD } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { InputField } from "./inputfield.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { clip, textWidth } from "./width.tdm";
+
+fn sameOptions(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export class ComboBoxWidget extends Widget {
+  options: string[] = [];
+  value: string = "";
+  placeholder: string = "";
+  maxRows: number = 6;
+  open: boolean = true;
+  active: number = 0;
+  offset: number = 0;
+  filtered: number[] = [];
+  field: InputField = new InputField();
+  theme: Theme = Theme.dark();
+  onChange: ((value: string) => void) | null = null;
+  onPick: ((value: string) => void) | null = null;
+
+  constructor() {
+    super();
+    this.focusableFlag = true;
+  }
+
+  // How many rows the list can draw: everything but the input and the hint.
+  listRows(): number {
+    const room = this.rect.h - 2;
+    if (room <= 0) return 0;
+    return Math.min(this.maxRows, room);
+  }
+
+  setOptions(options: string[]): void {
+    if (sameOptions(this.options, options)) return;
+    this.options = options.slice();
+    this.refilter(true);
+  }
+
+  setValue(text: string): void {
+    if (text === this.value && this.field.value === text) return;
+    this.value = text;
+    this.field.value = text;
+    this.field.cursor = text.length;
+    this.field.anchor = text.length;
+    this.refilter(true);
+  }
+
+  refilter(resetActive: boolean): void {
+    const needle = this.value.toLowerCase();
+    const list: number[] = [];
+    for (let i = 0; i < this.options.length; i++) {
+      if (needle === "" || this.options[i].toLowerCase().includes(needle)) list.push(i);
+    }
+    this.filtered = list;
+    if (resetActive || this.active < 0 || this.active >= list.length) {
+      this.active = list.length > 0 ? 0 : -1;
+    }
+    this.scrollActive();
+  }
+
+  scrollActive(): void {
+    const rows = Math.max(1, this.listRows());
+    if (this.active >= 0) {
+      if (this.active < this.offset) this.offset = this.active;
+      if (this.active >= this.offset + rows) this.offset = this.active - rows + 1;
+    }
+    const max = Math.max(0, this.filtered.length - rows);
+    if (this.offset > max) this.offset = max;
+    if (this.offset < 0) this.offset = 0;
+  }
+
+  scrollList(delta: number): void {
+    const rows = Math.max(1, this.listRows());
+    let next = this.offset + delta;
+    const max = Math.max(0, this.filtered.length - rows);
+    if (next < 0) next = 0;
+    if (next > max) next = max;
+    this.offset = next;
+  }
+
+  syncFromField(): void {
+    this.value = this.field.value;
+    this.open = true;
+    this.refilter(true);
+    const changed = this.onChange;
+    if (changed !== null) changed(this.value);
+  }
+
+  pick(label: string): void {
+    const changed = label !== this.value;
+    this.value = label;
+    this.field.value = label;
+    this.field.cursor = label.length;
+    this.field.anchor = label.length;
+    this.open = false;
+    this.refilter(false);
+    if (changed) {
+      const changedCb = this.onChange;
+      if (changedCb !== null) changedCb(label);
+    }
+    const picked = this.onPick;
+    if (picked !== null) picked(label);
+  }
+
+  hintText(): string {
+    if (!this.open) return "list closed · Down opens it";
+    if (this.options.length === 0) return "no options";
+    if (this.filtered.length === 0) return "no matches";
+    const index = this.filtered[this.active];
+    return String(this.active + 1) + " of " + String(this.filtered.length) + " · Enter picks " + this.options[index];
+  }
+
+  measure(maxW: number, maxH: number): number[] {
+    return [Math.min(maxW, 30), Math.min(maxH, this.maxRows + 2)];
+  }
+
+  arrange(): void {
+    this.field.theme = this.theme;
+    this.field.focusedFlag = true;
+    this.field.layout(new Rect(this.rect.x, this.rect.y, this.rect.w, 1));
+    this.scrollActive();
+  }
+
+  drawOption(buf: Buffer, x: number, y: number, label: string, active: boolean): void {
+    const width = this.rect.w;
+    const base = active ? this.theme.selection : this.theme.text;
+    buf.setPadded(x, y, clip("  " + label, width), width, base);
+    if (active) buf.set(x, y, "▸ ", base.fg, base.bg, base.attrs);
+    const needle = this.value.toLowerCase();
+    const lowered = label.toLowerCase();
+    let pos = 0;
+    let col = 2;
+    while (pos < label.length && col < width) {
+      const at = needle === "" ? -1 : lowered.indexOf(needle, pos);
+      if (at < 0) {
+        buf.set(x + col, y, clip(label.slice(pos), width - col), base.fg, base.bg, base.attrs);
+        break;
+      }
+      if (at > pos) {
+        const before = label.slice(pos, at);
+        buf.set(x + col, y, clip(before, width - col), base.fg, base.bg, base.attrs);
+        col += textWidth(before);
+      }
+      const hit = label.slice(at, at + needle.length);
+      if (col < width) {
+        const accent = this.theme.accent;
+        buf.set(x + col, y, clip(hit, width - col), accent.fg, active ? base.bg : accent.bg, ATTR_BOLD | accent.attrs);
+        col += textWidth(hit);
+      }
+      pos = at + needle.length;
+    }
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    this.field.render(buf);
+    const rows = this.listRows();
+    const listTop = this.rect.y + 1;
+    if (this.open && rows > 0) {
+      if (this.filtered.length === 0) {
+        buf.setPadded(this.rect.x, listTop, clip("  no matches", this.rect.w), this.rect.w, this.theme.dim);
+      } else {
+        for (let r = 0; r < rows; r++) {
+          const index = this.offset + r;
+          if (index >= this.filtered.length) break;
+          this.drawOption(buf, this.rect.x, listTop + r, this.options[this.filtered[index]], index === this.active);
+        }
+      }
+    }
+    if (this.rect.h >= 2) {
+      buf.setPadded(
+        this.rect.x,
+        this.rect.y + this.rect.h - 1,
+        clip(this.hintText(), this.rect.w),
+        this.rect.w,
+        this.theme.dim
+      );
+    }
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "press") {
+        const rows = this.listRows();
+        if (this.open && event.y >= this.rect.y + 1 && event.y < this.rect.y + 1 + rows) {
+          const row = event.y - (this.rect.y + 1) + this.offset;
+          if (row >= 0 && row < this.filtered.length) {
+            this.active = row;
+            this.pick(this.options[this.filtered[row]]);
+          }
+        }
+        return true;
+      }
+      if (event.action === "wheel") {
+        if (this.open) this.scrollList(-event.wheel * 3);
+        return true;
+      }
+      return true;
+    }
+    if (event.kind === EventKind.Key) {
+      if (event.name === "down" || event.name === "j") {
+        if (!this.open) {
+          this.open = true;
+          this.refilter(false);
+        } else if (this.filtered.length > 0) {
+          this.active = (this.active + 1 + this.filtered.length) % this.filtered.length;
+          this.scrollActive();
+        }
+        return true;
+      }
+      if (event.name === "up" || event.name === "k") {
+        if (!this.open) {
+          this.open = true;
+          this.refilter(false);
+        } else if (this.filtered.length > 0) {
+          this.active = (this.active - 1 + this.filtered.length) % this.filtered.length;
+          this.scrollActive();
+        }
+        return true;
+      }
+      if (event.name === "return" || event.name === "enter") {
+        if (this.filtered.length > 0 && this.active >= 0 && this.active < this.filtered.length) {
+          this.pick(this.options[this.filtered[this.active]]);
+        }
+        return true;
+      }
+      if (event.name === "escape") {
+        if (this.open) {
+          this.open = false;
+          return true;
+        }
+        return false;
+      }
+    }
+    const before = this.field.value;
+    if (this.field.handle(event)) {
+      if (this.field.value !== before) this.syncFromField();
+      return true;
+    }
+    return false;
+  }
+}

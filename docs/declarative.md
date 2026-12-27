@@ -589,6 +589,42 @@ TreeView({
   the row and a click on the marker toggles it. `onWindow(start, count)` reports
   the visible window.
 
+## A combobox
+
+`ComboBox` is a text field with an inline list of matching options under it:
+
+```tandem
+ComboBox({
+  options: cities,
+  value: query,
+  placeholder: "city…",
+  maxRows: 6,
+  grow: true,
+  onChange: (next: string): void => setQuery(next),
+  onPick: (next: string): void => setPicked(next),
+})
+```
+
+- **Filtering.** Every edit re-filters `options` by a case-insensitive
+  substring of their labels; the matched text inside each row is drawn in the
+  accent style, bold. The list reopens as you type. An empty field shows every
+  option.
+- **Rows.** The highlighted row starts with `▸ ` (two spaces on the others)
+  and carries the selection style across the width. The hint row at the bottom
+  says where the highlight is and what Enter would pick — `2 of 5 · Enter picks
+  alpine`; with no options it reads `no options`, with no match it reads `no
+  matches` and the list draws a `no matches` row, and a closed list reads
+  `list closed · Down opens it`.
+- **Keys and pointer.** Down/Up (also j/k) move the highlight and wrap, and on
+  a closed list they reopen it; Return picks the highlighted row; Escape closes
+  the list. A click on a row picks it, the wheel scrolls the list, and
+  `maxRows` (default 6) caps the rows drawn before the window scrolls to keep
+  the highlight visible.
+- **Callbacks.** `onChange(value)` sees every edit of the field, `onPick(value)`
+  sees a pick after `onChange`; picking writes the label into the field. Both
+  props are optional and the field keeps its text uncontrolled when `value` is
+  not passed.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks
