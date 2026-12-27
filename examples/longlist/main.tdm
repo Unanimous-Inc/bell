@@ -1,0 +1,38 @@
+// A 100,000-row model handed to KeyedList lazily: only the rows in the
+// viewport are generated and drawn, and the header reports the window.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  KeyedList,
+  useState }
+from "bell";
+
+const TOTAL = 100000;
+
+fn App(): Element {
+  const [selected, setSelected] = useState("row-0");
+  const [span, setSpan] = useState("0..0");
+  return Box({ title: "bell — 100,000 rows", padding: 1 }, [
+    Column({}, [
+      Label({ text: "model rows: " + String(TOTAL) + " · window: " + span, dim: true }),
+      KeyedList({
+        rowCount: TOTAL,
+        keyAt: (i: number): string => "row-" + String(i),
+        itemAt: (i: number): string => "Row " + String(i) + " — generated on demand",
+        selected: selected,
+        size: 12,
+        onSelect: (key: string): void => { setSelected(key); },
+        onWindow: (start: number, count: number): void => {
+          setSpan(String(start) + ".." + String(start + count - 1));
+        },
+      }),
+      Label({ text: "selected: " + selected + " · arrows / j k / page keys / home / end / wheel", dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
