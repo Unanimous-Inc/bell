@@ -1,0 +1,161 @@
+// The command palette and the chord hints that go with it.
+//
+// The palette is a Dialog wrapping a TextInput and the windowed KeyedList:
+// typing filters the commands currently registered on the app, up and down
+// move the highlighted row, Enter runs it, and Escape closes through the
+// dialog's modal. ChordHints is the footer line: every registered command that
+// has a chord, with the chord first.
+
+import { Element, Column, Label, Rule, TextInput, KeyedList, Dialog } from "./element.tdm";
+import { EventKind } from "./input.tdm";
+import { component, useApp, useState, useEffect, commandsOf } from "./declarative.tdm";
+
+fn matchesQuery(command: any, needle: string): boolean {
+  if (needle === "") return true;
+  const label = String(command.label ?? "").toLowerCase();
+  const id = String(command.id ?? "").toLowerCase();
+  const description = String(command.description ?? "").toLowerCase();
+  const chord = String(command.chord ?? "").toLowerCase();
+  return label.includes(needle) || id.includes(needle) || description.includes(needle) || chord.includes(needle);
+}
+
+fn commandById(list: any[], id: string): any {
+  for (const command of list) {
+    if (String(command.id ?? "") === id) return command;
+  }
+  return null;
+}
+
+fn CommandPaletteBody(props: any): Element {
+  const app = useApp();
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("");
+  useEffect((): void => {
+    if (props.open === true) {
+      setQuery("");
+      setSelected("");
+    }
+  }, [props.open]);
+
+  const all = commandsOf(app);
+  const needle = query.toLowerCase();
+  const keys: string[] = [];
+  const items: string[] = [];
+  for (const command of all) {
+    if (!matchesQuery(command, needle)) continue;
+    const id = String(command.id ?? "");
+    const label = String(command.label ?? id);
+    const chord = String(command.chord ?? "");
+    keys.push(id);
+    items.push(chord === "" ? label : label + "    " + chord);
+  }
+  let active = selected;
+  let present = false;
+  for (const key of keys) {
+    if (key === active) present = true;
+  }
+  if (!present) active = keys.length > 0 ? keys[0] : "";
+
+  const runCommand = (key: string): void => {
+    const command = commandById(all, key);
+    if (command !== null) {
+      const run = command.run;
+      if (run !== undefined && run !== null) (run as fn)();
+    }
+    const close = props.onClose;
+    if (close !== undefined && close !== null) (close as fn)();
+  };
+
+  const move = (delta: number): void => {
+    if (keys.length === 0) return;
+    let at = 0;
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] === active) at = i;
+    }
+    let next = at + delta;
+    if (next < 0) next = keys.length - 1;
+    if (next >= keys.length) next = 0;
+    setSelected(keys[next]);
+  };
+
+  let hint = "Enter: run · Up/Down: move · Esc: close";
+  const activeCommand = commandById(all, active);
+  if (activeCommand !== null) {
+    const chord = String(activeCommand.chord ?? "");
+    if (chord !== "") hint = "Enter: run · " + chord + " is the chord · Esc: close";
+  }
+
+  const children: Element[] = [
+    TextInput({
+      focusKey: "palette-query",
+      value: query,
+      placeholder: String(props.placeholder ?? "type a command"),
+      size: 1,
+      onChange: (next: string): void => { setQuery(next); },
+      onSubmit: (value: string): void => { runCommand(active); },
+      onKey: (event: any): boolean => {
+        if (event.kind !== EventKind.Key) return false;
+        if (event.name === "down") {
+          move(1);
+          return true;
+        }
+        if (event.name === "up") {
+          move(-1);
+          return true;
+        }
+        return false;
+      },
+    }),
+  ];
+  if (keys.length > 0) {
+    children.push(KeyedList({
+      focusKey: "palette-list",
+      keys: keys,
+      items: items,
+      selected: active,
+      size: props.size !== undefined ? props.size : 7,
+      onSelect: (key: string): void => { setSelected(key); },
+      onActivate: (key: string): void => { runCommand(key); },
+    }));
+  } else {
+    children.push(Label({ text: "no matching command", dim: true, size: 1 }));
+  }
+  children.push(Rule({}));
+  children.push(Label({ text: hint, dim: true, size: 1 }));
+
+  return Dialog({
+    open: props.open === true,
+    title: String(props.title ?? "Commands"),
+    width: props.width !== undefined ? props.width : 62,
+    height: props.height !== undefined ? props.height : 15,
+    onClose: props.onClose,
+  }, [Column({}, children)]);
+}
+
+export const CommandPalette: fn = component(CommandPaletteBody);
+
+fn ChordHintsBody(props: any): Element {
+  const app = useApp();
+  let source: any[] | null = null;
+  if (props.commands !== undefined && props.commands !== null) source = props.commands as any[];
+  else source = commandsOf(app);
+  const loads = source;
+  const parts: string[] = [];
+  if (loads !== null) {
+    for (const command of loads) {
+      const chord = String(command.chord ?? "");
+      if (chord === "") continue;
+      const label = String(command.label ?? command.id ?? "");
+      parts.push(chord + " " + label);
+    }
+  }
+  const separator = String(props.separator ?? " · ");
+  let text = "";
+  for (let i = 0; i < parts.length; i++) {
+    if (i > 0) text += separator;
+    text += parts[i];
+  }
+  return Label({ text: text, dim: props.dim !== false, size: 1 });
+}
+
+export const ChordHints: fn = component(ChordHintsBody);
