@@ -19,7 +19,7 @@ import {
   BORDER_ROUND,
   Rect,
   clipWithEllipsis }
-from "../../src/main.tdm";
+from "bell";
 
 const app = new App({ mouse: true, paste: true, focus: true });
 const log: string[] = [];

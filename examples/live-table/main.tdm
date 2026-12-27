@@ -27,7 +27,7 @@ import {
   drawBorder,
   BORDER_ROUND,
   Rect }
-from "../../src/main.tdm";
+from "bell";
 
 class Row {
   name: string;

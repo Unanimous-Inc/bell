@@ -9,7 +9,7 @@ A bicycle bell, because the bikes are tandem.
 **Docs status:** documents bell against Tandem 4.12.1, checked at `a3879cd`.
 
 ```tandem
-import { App, rgb, ATTR_BOLD } from "bell/src/main.tdm";
+import { App, rgb, ATTR_BOLD } from "bell";
 
 const app = new App();
 
@@ -215,7 +215,7 @@ deps  = ["../bell"]
 ```
 
 ```tandem
-import { App, Buffer, Rect, rgb, ansi } from "../bell/src/main.tdm";
+import { App, Buffer, Rect, rgb, ansi } from "bell";
 ```
 
 Build and run it with the compiler:
