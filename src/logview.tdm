@@ -342,6 +342,27 @@ export class LogViewWidget extends Widget {
     this.reportWindow();
   }
 
+  // The style a row's text is drawn in; a subclass (the diff view) overrides
+  // this to give added and removed rows their own colours.
+  rowStyle(index: number, matched: boolean): Style {
+    return matched ? this.theme.warning : this.theme.text;
+  }
+
+  // One visual row. The pager draws the query's occurrences in the match
+  // style; the diff view overrides this to draw its inline changed spans.
+  drawRow(buf: Buffer, x: number, y: number, index: number, width: number, matched: boolean): void {
+    drawHighlighted(
+      buf,
+      x,
+      y,
+      this.rows[index],
+      width,
+      this.query,
+      this.rowStyle(index, matched),
+      this.theme.selection
+    );
+  }
+
   render(buf: Buffer): void {
     if (this.rect.empty) return;
     this.ensureWidth();
@@ -355,17 +376,7 @@ export class LogViewWidget extends Widget {
       const index = start + row;
       const owner = index < this.owners.length ? this.owners[index] : -1;
       const isMatch = owner >= 0 && owner < this.matched.length && this.matched[owner];
-      const base = isMatch ? this.theme.warning : this.theme.text;
-      drawHighlighted(
-        buf,
-        this.rect.x,
-        this.rect.y + row,
-        this.rows[index],
-        width,
-        this.query,
-        base,
-        this.theme.selection
-      );
+      this.drawRow(buf, this.rect.x, this.rect.y + row, index, width, isMatch);
     }
     if (bar) drawScrollbar(buf, this.rect.right - 1, this.rect.y, page, start, total, this.theme);
     this.reportWindow();

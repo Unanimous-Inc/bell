@@ -1,0 +1,60 @@
+// DiffView: a unified diff of two line lists — context, removed and added rows
+// under a hunk header carrying the counts, and the changed span inside a line
+// drawn in the selection style.
+
+import { createApp, Element, Column, Label, DiffView } from "../../src/main.tdm";
+
+const before: string[] = ["alpha", "beta gamma", "delta", "epsilon"];
+const after: string[] = ["alpha", "beta GAMMA", "delta", "epsilon", "zeta"];
+
+fn View(): Element {
+  return Column({}, [
+    Label({ text: "diff", size: 1 }),
+    DiffView({ before: before, after: after, grow: true }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 12);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("@@ -1,4 +1,5 @@"), "one hunk header with both counts: [" + text + "]");
+assert(text.includes("  alpha"), "a context row keeps its two-space prefix: [" + text + "]");
+assert(text.includes("- beta gamma"), "the removed row is drawn: [" + text + "]");
+assert(text.includes("+ beta GAMMA"), "the added row is drawn: [" + text + "]");
+assert(text.includes("  delta") && text.includes("  epsilon"), "the shared tail is context: [" + text + "]");
+assert(text.includes("+ zeta"), "the appended line is an addition: [" + text + "]");
+
+// The changed span inside "+ beta GAMMA" is "GAMMA" (the common prefix "beta "
+// is not highlighted), so the cell at column 7 has the selection background
+// and the cell at column 3 has the plain added background.
+const lines = app.screen.buf.lines();
+let row = -1;
+for (let i = 0; i < lines.length; i++) {
+  if (lines[i].includes("+ beta GAMMA")) row = i;
+}
+assert(row >= 0, "the added row is on screen");
+const cols = app.screen.buf.cols;
+const spanBg = app.screen.buf.bg[row * cols + 7];
+const plainBg = app.screen.buf.bg[row * cols + 3];
+assert(
+  spanBg !== plainBg,
+  "the changed span is drawn in the selection style: span=" + String(spanBg) + " plain=" + String(plainBg)
+);
+
+// No change at all: one hunk header and the shared lines as context.
+fn Same(): Element {
+  return Column({}, [
+    DiffView({ before: ["one", "two"], after: ["one", "two"], grow: true }),
+  ]);
+}
+
+const same = createApp(Same, { focusRing: false });
+same.screen.resize(24, 6);
+same.paint();
+text = same.screen.text();
+assert(text.includes("@@ -1,2 +1,2 @@"), "the identical pair gets a header: [" + text + "]");
+assert(text.includes("  one") && text.includes("  two"), "its lines are context: [" + text + "]");
+assert(!text.includes("+ one") && !text.includes("- one"), "nothing is added or removed: [" + text + "]");
+
+println("0048-diffview ok");

@@ -215,6 +215,16 @@ export fn LogView(props?: any): Element {
   return make("logview", props, null);
 }
 
+// A unified diff of two line lists: `before` and `after`, `context` lines
+// around each change (default 3). Added rows draw in `success`, removed rows in
+// `error`, the inline changed span in `selection`, and each block of changes
+// is introduced by a `@@ -a,b +c,d @@` hunk header. The windowing and the
+// scroll keys are the pager's; `onWindow(start, count)` reports the visible
+// rows.
+export fn DiffView(props?: any): Element {
+  return make("diffview", props, null);
+}
+
 // A dialog on the app's modal stack. `open` controls it; `onClose` sees an
 // escape close.
 export fn Dialog(props?: any, children?: any): Element {
