@@ -1,0 +1,87 @@
+// A picker over a list of cities: type to filter with the matched text
+// highlighted, arrow to the one you want, Enter to pick it, Escape to close
+// the list.
+//
+//   tandem build examples/combobox/main.tdm -o combobox && ./combobox
+//
+// Down/Up (and j/k) move the highlight and reopen a closed list, Enter picks
+// the highlighted city, Escape closes the list, a click picks a row and the
+// wheel scrolls it. q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  ComboBox,
+  Event,
+  EventKind,
+  useState,
+  useApp }
+from "bell";
+
+const cities = [
+  "Amsterdam",
+  "Athens",
+  "Berlin",
+  "Cairo",
+  "Dublin",
+  "Helsinki",
+  "Karachi",
+  "Lagos",
+  "Lahore",
+  "Lisbon",
+  "London",
+  "Madrid",
+  "Nairobi",
+  "Oslo",
+  "Paris",
+  "Prague",
+  "Rome",
+  "Seoul",
+  "Sydney",
+  "Tokyo",
+  "Vienna",
+  "Warsaw",
+];
+
+fn App(): Element {
+  const app = useApp();
+  const [value, setValue] = useState("");
+  const [picked, setPicked] = useState("none");
+  return Box({
+    title: "bell — combobox",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      Label({ text: "Where are you flying?", size: 1 }),
+      ComboBox({
+        options: cities,
+        value: value,
+        placeholder: "city…",
+        maxRows: 6,
+        grow: true,
+        onChange: (next: string): void => { setValue(next); },
+        onPick: (next: string): void => {
+          setPicked(next);
+          setValue(next);
+        },
+      }),
+      Label({
+        text: "typed: " + (value === "" ? "—" : value) + " · picked: " + picked + " · q quits",
+        dim: true,
+        size: 1,
+      }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
