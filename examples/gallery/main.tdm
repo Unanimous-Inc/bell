@@ -33,7 +33,7 @@ import {
   flex,
   ansi,
   ATTR_BOLD }
-from "../../src/main.tdm";
+from "bell";
 
 const app = new App({ mouse: true, paste: true });
 const theme = Theme.vivid();
