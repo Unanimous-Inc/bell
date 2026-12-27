@@ -197,12 +197,17 @@ landed.
 
 ## Use it
 
-bell is a Tandem package: a directory with a `package.tdm` in it.
+bell is a Tandem package: `package.tdm` carries its metadata and `loki.toon`
+beside it carries the install and build information.
 
 ```
-name  = "bell"
-entry = "src/main.tdm"
-deps  = []
+# package.tdm
+name = "bell"
+loki = "loki.toon"
+
+# loki.toon
+entry: src/main.tdm
+deps: []
 ```
 
 A program that uses it names the package beside its own and imports from the
