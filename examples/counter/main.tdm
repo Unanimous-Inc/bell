@@ -1,0 +1,48 @@
+// A declarative counter: a component function, a state hook, a button and a
+// keyboard shortcut above it.
+//
+//   tandem build examples/counter/main.tdm -o counter && ./counter
+//
+// space or return presses the button, r resets, q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  Button,
+  Event,
+  EventKind,
+  Theme,
+  useApp,
+  useState }
+from "bell";
+
+fn App(): Element {
+  const app = useApp();
+  const [count, setCount] = useState(0);
+  return Box({
+    title: "bell — counter",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      if (event.kind === EventKind.Key && event.name === "r") {
+        setCount(0);
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({ gap: 1 }, [
+      Label({ text: "count: " + String(count), bold: true }),
+      Label({ text: "space/return +1 · r reset · q quit", dim: true }),
+      Button({ text: "+1", onClick: () => setCount(count + 1) }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true, theme: Theme.vivid() }).run();
