@@ -1,0 +1,68 @@
+// DataTable inherits the windowing: a 100,000-row model is read only for the
+// visible body rows, the window scrolls under the fixed header, and the
+// window callback reports the body window.
+
+import { createApp, Element, Box, Column, Label, DataTable, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+let rowReads = 0;
+const windows: string[] = [];
+
+fn View(): Element {
+  const [selected, setSelected] = useState("r0");
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Label({ text: "selected=" + selected, size: 1 }),
+      DataTable({
+        columns: ["Row", "Double"],
+        rowCount: 100000,
+        keyAt: (i: number): string => "r" + String(i),
+        rowAt: (i: number): string[] => {
+          rowReads++;
+          return ["row-" + String(i), "n-" + String(i * 2)];
+        },
+        widths: [14, 14],
+        aligns: ["left", "right"],
+        selected: selected,
+        sortColumn: -1,
+        ascending: true,
+        size: 8,
+        onSelect: (key: string): void => { setSelected(key); },
+        onWindow: (start: number, count: number): void => {
+          windows.push(String(start) + ":" + String(count));
+        },
+      }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(36, 16);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("Row") && text.includes("Double"), "the fixed header drew: [" + text + "]");
+assert(text.includes("row-0") && text.includes("row-5"), "the first body window drew: [" + text + "]");
+assert(!text.includes("row-6"), "rows after the window are not drawn: [" + text + "]");
+assert(rowReads === 6, "only the six visible body rows were read, got " + String(rowReads));
+assert(windows.length >= 1 && windows[0] === "0:6", "the first body window is 0:6, got " + String(windows.length));
+
+rowReads = 0;
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=r99999"), "end selected the last key: [" + text + "]");
+assert(text.includes("row-99994") && text.includes("row-99999"), "the last body window drew: [" + text + "]");
+assert(text.includes("Row") && text.includes("Double"), "the header stayed fixed: [" + text + "]");
+assert(!text.includes("row-0"), "the top scrolled out: [" + text + "]");
+assert(rowReads === 6, "the last window read only six rows, got " + String(rowReads));
+assert(windows[windows.length - 1] === "99994:6", "the last body window is 99994:6, got " + windows[windows.length - 1]);
+
+rowReads = 0;
+app.dispatch(Event.makeKey("pageup", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=r99993"), "page up moved the selection: [" + text + "]");
+assert(rowReads === 6, "page up read only the six visible rows, got " + String(rowReads));
+assert(text.includes("Row") && text.includes("Double"), "the header is still fixed");
+
+println("0034-virtual-table ok");
