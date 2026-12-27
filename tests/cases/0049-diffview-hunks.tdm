@@ -1,0 +1,51 @@
+// DiffView hunks: changes far apart become separate hunks with their own
+// counts and context, and the view scrolls over them with the pager's keys.
+
+import { createApp, Element, Column, Label, DiffView } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const before: string[] = [];
+const after: string[] = [];
+for (let i = 0; i < 20; i++) {
+  const pad = i < 10 ? "0" : "";
+  const line = "line " + pad + String(i);
+  before.push(line);
+  if (i === 1 || i === 16) after.push(line + " changed");
+  else after.push(line);
+}
+
+fn View(): Element {
+  return Column({}, [
+    Label({ text: "hunks", size: 1 }),
+    DiffView({ before: before, after: after, context: 1, grow: true }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 7);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("@@ -1,3 +1,3 @@"), "the first hunk carries its counts: [" + text + "]");
+assert(text.includes("  line 00") && text.includes("- line 01") && text.includes("+ line 01 changed"), "the first change with one context line: [" + text + "]");
+assert(text.includes("@@ -16,3 +16,3 @@"), "the second hunk starts where the change is: [" + text + "]");
+assert(!text.includes("line 16 changed"), "the tail of the second hunk is below the fold: [" + text + "]");
+assert(!text.includes("line 15"), "the context between the hunks is not shown: [" + text + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("+ line 16 changed"), "End scrolled the second hunk into view: [" + text + "]");
+assert(text.includes("  line 17"), "its trailing context is there too: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("@@ -1,3 +1,3 @@"), "Home returned to the first hunk: [" + text + "]");
+assert(text.includes("- line 01"), "and to the removed line: [" + text + "]");
+
+app.dispatch(Event.makeKey("pagedown", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("+ line 16 changed") || text.includes("@@ -16,3 +16,3 @@"), "paging moved on: [" + text + "]");
+
+println("0049-diffview-hunks ok");
