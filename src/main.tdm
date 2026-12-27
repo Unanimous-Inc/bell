@@ -81,6 +81,7 @@ export { FocusRing } from "./focus.tdm";
 export { drawFocusRing } from "./focusring.tdm";
 export { ListView } from "./listview.tdm";
 export { KeyedListView } from "./keyedlist.tdm";
+export { DataTableView } from "./datatable.tdm";
 export { InputField } from "./inputfield.tdm";
 export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
@@ -105,6 +106,7 @@ export {
   Editor,
   List,
   KeyedList,
+  DataTable,
   Grid,
   TabStrip,
   Progress,
