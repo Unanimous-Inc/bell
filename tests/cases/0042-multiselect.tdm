@@ -1,0 +1,81 @@
+// MultiSelectList: Space toggles the active key, Shift+arrows select and
+// shrink a range from the anchor, and the selection set survives by key.
+
+import { createApp, Element, Box, Column, Label, MultiSelectList, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const keys: string[] = ["a", "b", "c", "d", "e"];
+const items: string[] = ["alpha", "beta", "gamma", "delta", "epsilon"];
+
+fn joined(list: string[]): string {
+  let out = "";
+  for (let i = 0; i < list.length; i++) {
+    if (i > 0) out += ",";
+    out += list[i];
+  }
+  return out;
+}
+
+fn View(): Element {
+  const [active, setActive] = useState("b");
+  const [selection, setSelection] = useState(["b"]);
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Label({ text: "active=" + active + " sel=" + joined(selection) + ";", size: 1 }),
+      MultiSelectList({
+        keys: keys,
+        items: items,
+        active: active,
+        selection: selection,
+        size: 5,
+        onSelect: (key: string): void => { setActive(key); },
+        onSelectionChange: (chosen: string[]): void => { setSelection(chosen); },
+      }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(40, 12);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("active=b sel=b;"), "the initial state: [" + text + "]");
+assert(text.includes("☑ beta"), "the selected row shows a checked box: [" + text + "]");
+assert(text.includes("☐ alpha"), "an unselected row shows an empty box: [" + text + "]");
+
+app.dispatch(Event.makeKey("space", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("active=b sel=;"), "Space toggled b off: [" + text + "]");
+assert(text.includes("☐ beta"), "b is no longer checked: [" + text + "]");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+assert(app.screen.text().includes("active=c sel=;"), "down moved active to c: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("space", false, false, false));
+app.paint();
+assert(app.screen.text().includes("active=c sel=c;"), "Space toggled c on: [" + app.screen.text() + "]");
+assert(app.screen.text().includes("☑ gamma"), "gamma is checked");
+
+app.dispatch(Event.makeKey("down", false, false, true));
+app.paint();
+assert(app.screen.text().includes("active=d sel=c,d;"), "Shift+Down selected the range c..d: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("down", false, false, true));
+app.paint();
+assert(app.screen.text().includes("active=e sel=c,d,e;"), "a second Shift+Down extended the range: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("up", false, false, true));
+app.paint();
+assert(app.screen.text().includes("active=d sel=c,d;"), "Shift+Up shrank the range back: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("space", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("active=d sel=c;"), "Space toggled d out of the set: [" + text + "]");
+
+app.dispatch(Event.makeMouse(3, 2, 0, "press", 0));
+app.paint();
+text = app.screen.text();
+assert(text.includes("active=a sel=c,a;"), "a click toggled the first row on a new active row: [" + text + "]");
+assert(text.includes("☑ alpha") && text.includes("☑ gamma"), "both checked rows are drawn");
+
+println("0042-multiselect ok");
