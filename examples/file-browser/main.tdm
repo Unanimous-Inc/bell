@@ -7,23 +7,22 @@
 // parent, / filters what is listed, q quits.
 
 import {
-  App,
-  Rect,
-  Style,
-  Theme,
-  Text,
-  Panel,
-  Stack,
-  Divider,
-  ListView,
-  InputField,
+  createApp,
+  Element,
+  Box,
+  Column,
+  Row,
+  Label,
+  Rule,
+  TextInput,
+  KeyedList,
   Event,
   EventKind,
-  leavesOf,
-  Axis,
-  Edges,
-  fixed,
-  flex }
+  useState,
+  useEffect,
+  useApp,
+  focusByKey,
+  focusedKeyOf }
 from "bell";
 
 class Entry {
@@ -38,87 +37,7 @@ class Entry {
   }
 }
 
-const app = new App({ mouse: true, paste: true });
-const theme = Theme.dark();
-app.theme = theme;
-
-let cwd: string = argv.length > 0 ? String(argv[0]) : os.cwd();
-let entries: Entry[] = [];
-let filter = "";
-let error = "";
-
-const title = new Text("bell — files", theme.heading);
-const pathLine = new Text("", theme.dim);
-const filterField = new InputField("", "filter…");
-filterField.onChange = (value: string): void => {
-  filter = value;
-  refresh();
-};
-
-const list = new ListView([]);
-list.theme = theme;
-list.onActivate = (index: number): void => {
-  open(at(index));
-};
-list.onSelect = (index: number): void => {
-  show(index);
-};
-
-const detailTitle = new Text("details", theme.heading);
-const detailBody = new Text("", theme.text);
-detailBody.wrap = true;
-const previewText = new Text("", theme.dim);
-previewText.wrap = true;
-
-const detailPane = new Stack(Axis.Column);
-detailPane.add(detailTitle, fixed(1));
-detailPane.add(detailBody, fixed(4));
-detailPane.add(new Divider(theme.border), fixed(1));
-detailPane.add(previewText, flex());
-
-const detailPanel = new Panel(detailPane);
-detailPanel.title = "selection";
-detailPanel.padded = Edges.all(1);
-detailPanel.borderStyle = theme.border;
-detailPanel.fillStyle = theme.text.withBg(theme.surface);
-
-const listPanel = new Panel(list);
-listPanel.title = "files";
-listPanel.borderStyle = theme.borderFocused;
-listPanel.padded = Edges.all(0);
-
-const body = new Stack(Axis.Row);
-body.add(listPanel, fixed(34));
-body.add(detailPanel, flex());
-
-const status = new Text("", theme.dim);
-
-const page = new Stack(Axis.Column);
-page.add(title, fixed(1));
-page.add(pathLine, fixed(1));
-page.add(filterField, fixed(1));
-page.add(body, flex());
-page.add(status, fixed(1));
-app.root = page;
-
-fn at(index: number): Entry {
-  if (index < 0 || index >= entries.length) return new Entry("", false, 0);
-  return entries[index];
-}
-
-fn displayName(entry: Entry): string {
-  return (entry.isDir ? "▸ " : "  ") + entry.name;
-}
-
-fn humanSize(bytes: number): string {
-  if (bytes < 1024) return String(bytes) + " B";
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
-}
-
-// The list is rebuilt whenever the directory or the filter changes; the
-// selection stays on the same name when that name is still there.
-fn entryFor(name: string): Entry {
+fn entryFor(cwd: string, name: string): Entry {
   const path = cwd === "/" ? "/" + name : cwd + "/" + name;
   let isDir = false;
   let size = 0;
@@ -133,133 +52,188 @@ fn entryFor(name: string): Entry {
   return new Entry(name, isDir, size);
 }
 
-// The list is rebuilt whenever the directory or the filter changes; the
-// selection stays on the same name when that name is still there.
-fn refresh(): void {
-  error = "";
-  const fresh: Entry[] = [];
+fn readEntries(cwd: string, filter: string, out: Entry[]): string {
   let names: string[] = [];
   try {
     names = fs.readdir(cwd);
   } catch (e) {
-    error = "cannot read " + cwd + ": " + String(e);
-    names = [];
+    return "cannot read " + cwd + ": " + String(e);
   }
+  const needle = filter.toLowerCase();
   for (const name of names) {
-    if (filter !== "" && !name.toLowerCase().includes(filter.toLowerCase())) continue;
-    fresh.push(entryFor(name));
+    if (needle !== "" && !name.toLowerCase().includes(needle)) continue;
+    out.push(entryFor(cwd, name));
   }
-  fresh.sort(
+  out.sort(
     (a: Entry, b: Entry): number => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
       return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
     }
   );
-  const previous: string = list.selected < entries.length ? entries[list.selected].name : "";
-  entries = fresh;
-  const labels: string[] = [];
-  for (const entry of entries) labels.push(displayName(entry));
-  list.items = labels;
-  list.selected = 0;
-  list.offset = 0;
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i].name === previous) list.select(i);
-  }
-  show(list.selected);
-  app.requestFrame();
+  return "";
 }
 
-fn show(index: number): void {
-  const entry = at(index);
-  if (entry.name === "") {
-    detailTitle.text = "details";
-    detailBody.text = error !== "" ? error : "nothing here";
-    previewText.text = "";
-    app.requestFrame();
-    return;
-  }
-  const path = cwd === "/" ? "/" + entry.name : cwd + "/" + entry.name;
-  detailTitle.text = entry.name;
-  detailBody.text = (entry.isDir ? "directory" : "file, " + humanSize(entry.size)) + "\n" + path;
-  if (entry.isDir) {
-    try {
-      const inside = fs.readdir(path);
-      previewText.text = String(inside.length) + " entries inside";
-    } catch (e) {
-      previewText.text = "cannot open: " + String(e);
-    }
-  } else if (entry.size < 4096) {
-    try {
-      previewText.text = fs.readFile(path).slice(0, 600);
-    } catch (e) {
-      previewText.text = "";
-    }
-  } else {
-    previewText.text = "(not previewed: larger than 4 KB)";
-  }
-  app.requestFrame();
-}
-
-fn open(entry: Entry): void {
-  if (entry.name === "" || !entry.isDir) return;
-  const next = cwd === "/" ? "/" + entry.name : cwd + "/" + entry.name;
-  try {
-    const names = fs.readdir(next);
-    cwd = next;
-    refresh();
-  } catch (e) {
-    error = "cannot enter " + next;
-    app.toast("cannot enter " + entry.name, 1500);
-  }
-}
-
-fn up(): void {
-  if (cwd === "/") return;
+fn parentOf(cwd: string): string {
+  if (cwd === "/") return cwd;
   const cut = cwd.lastIndexOf("/");
-  cwd = cut <= 0 ? "/" : cwd.slice(0, cut);
-  refresh();
+  return cut <= 0 ? "/" : cwd.slice(0, cut);
 }
 
-app.onEvent = (a: App, event: Event): boolean => {
-  // While the filter has the focus, letters are letters; elsewhere they are
-  // shortcuts.
-  if (a.focus.current === filterField) {
-    if (event.kind === EventKind.Key && event.name === "escape") {
-      a.focus.focus(list);
-      a.requestFrame();
-      return true;
-    }
-    if (event.kind === EventKind.Key && event.name === "down") {
-      a.focus.focus(list);
-      a.requestFrame();
-      return true;
-    }
-    return false;
-  }
-  const name = event.kind === EventKind.Key ? event.name : event.kind === EventKind.Text ? event.text : "";
-  if (name === "q") {
-    a.quit();
-    return true;
-  }
-  if (name === "/") {
-    a.focus.focus(filterField);
-    a.requestFrame();
-    return true;
-  }
-  if (event.kind === EventKind.Key && (event.name === "backspace" || event.name === "left")) {
-    up();
-    return true;
-  }
-  return false;
-};
+fn displayName(entry: Entry): string {
+  return (entry.isDir ? "▸ " : "  ") + entry.name;
+}
 
-app.onFrame = (a: App): void => {
-  pathLine.text = cwd + (filter !== "" ? "   filter: " + filter : "");
+fn humanSize(bytes: number): string {
+  if (bytes < 1024) return String(bytes) + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+fn App(): Element {
+  const app = useApp();
+  const [cwd, setCwd] = useState(argv.length > 0 ? String(argv[0]) : os.cwd());
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect((): fn => {
+    focusByKey(app, "files-list");
+    return (): void => {};
+  }, []);
+
+  const entries: Entry[] = [];
+  const readError = readEntries(cwd, filter, entries);
+  const keys: string[] = [];
+  const items: string[] = [];
+  let active = selected;
+  let found = false;
+  for (const entry of entries) {
+    keys.push(entry.name);
+    items.push(displayName(entry));
+    if (entry.name === selected) found = true;
+  }
+  if (!found) active = keys.length > 0 ? keys[0] : "";
+
+  let chosen: Entry | null = null;
+  for (const entry of entries) {
+    if (entry.name === active) chosen = entry;
+  }
+  let detailTitle = "details";
+  let detailBody = readError !== "" ? readError : "nothing here";
+  let preview = "";
+  if (chosen !== null) {
+    const entry = chosen as Entry;
+    const path = cwd === "/" ? "/" + entry.name : cwd + "/" + entry.name;
+    detailTitle = entry.name;
+    detailBody = (entry.isDir ? "directory" : "file, " + humanSize(entry.size)) + "\n" + path;
+    if (entry.isDir) {
+      try {
+        preview = String(fs.readdir(path).length) + " entries inside";
+      } catch (e) {
+        preview = "cannot open: " + String(e);
+      }
+    } else if (entry.size < 4096) {
+      try {
+        preview = fs.readFile(path).slice(0, 600);
+      } catch (e) {
+        preview = "";
+      }
+    } else {
+      preview = "(not previewed: larger than 4 KB)";
+    }
+  }
+
+  const openEntry = (key: string): void => {
+    for (const entry of entries) {
+      if (entry.name !== key) continue;
+      if (!entry.isDir) return;
+      const path = cwd === "/" ? "/" + entry.name : cwd + "/" + entry.name;
+      try {
+        const inside = fs.readdir(path);
+        setCwd(path);
+        setSelected("");
+        setNotice("");
+      } catch (e) {
+        setNotice("cannot enter " + path);
+      }
+      return;
+    }
+  };
+
+  const up = (): void => {
+    const parent = parentOf(cwd);
+    if (parent === cwd) return;
+    setCwd(parent);
+    setSelected("");
+    setNotice("");
+  };
+
   const count = entries.length;
-  status.text = String(count) + (count === 1 ? " entry" : " entries") + "   ·   return opens a directory, backspace goes up, / filters, q quits";
-};
+  const status = String(count) + (count === 1 ? " entry" : " entries")
+    + (notice !== "" ? "   " + notice : "")
+    + "   ·   return opens a directory, backspace goes up, / filters, q quits";
 
-refresh();
-app.focus.set(leavesOf(page));
-app.focus.focus(list);
-app.run();
+  return Box({
+    title: "bell — files",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind !== EventKind.Key && event.kind !== EventKind.Text) return false;
+      if (focusedKeyOf(app) === "files-filter") {
+        if (event.kind === EventKind.Key && (event.name === "escape" || event.name === "down")) {
+          focusByKey(app, "files-list");
+          return true;
+        }
+        return false;
+      }
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      if (event.kind === EventKind.Key && event.name === "/") {
+        focusByKey(app, "files-filter");
+        return true;
+      }
+      if (event.kind === EventKind.Text && event.text === "/") {
+        focusByKey(app, "files-filter");
+        return true;
+      }
+      if (event.kind === EventKind.Key && (event.name === "backspace" || event.name === "left")) {
+        up();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      Label({ text: "bell — files", bold: true, size: 1 }),
+      Label({ text: cwd + (filter !== "" ? "   filter: " + filter : ""), dim: true, size: 1 }),
+      TextInput({
+        value: filter,
+        placeholder: "filter…",
+        focusKey: "files-filter",
+        onChange: (value: string): void => { setFilter(value); },
+      }),
+      Row({ grow: true }, [
+        Box({ title: "files", size: 34 }, [
+          KeyedList({
+            keys: keys,
+            items: items,
+            selected: active,
+            grow: true,
+            focusKey: "files-list",
+            onSelect: (key: string): void => { setSelected(key); },
+            onActivate: (key: string): void => { openEntry(key); },
+          }),
+        ]),
+        Box({ title: "selection", grow: true, padding: 1, fill: true }, [
+          Label({ text: detailTitle, bold: true }),
+          Label({ text: detailBody }),
+          Rule({}),
+          Label({ text: preview, dim: true, wrap: true }),
+        ]),
+      ]),
+      Label({ text: status, dim: true, size: 1 }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true, paste: true }).run();
