@@ -1,0 +1,60 @@
+// A tab view: the tab strip over the content of the active tab.
+//
+// `keys` name the tabs, `titles` are the labels on the bar, `active` is the
+// key of the open tab and `onChange(key)` reports a click or an arrow move.
+// The children line up with `keys` and only the active tab's child is
+// rendered, so the other tabs are not laid out, drawn or focusable and a
+// tab's own state starts fresh when it is left and comes back. With no
+// `active` prop the view keeps the open tab itself; an `active` key that is
+// not in `keys` falls back to the first tab. Left and right (and h/l,
+// Home/End) move along the strip while it has the focus, and a click on the
+// bar picks the tab under the pointer.
+
+import { Element, Column, TabStrip } from "./element.tdm";
+import { component, useState } from "./declarative.tdm";
+import { Axis, Align } from "./layout.tdm";
+
+fn indexOfKey(keys: string[], key: string): number {
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i] === key) return i;
+  }
+  return -1;
+}
+
+fn TabsViewBody(props: any): Element {
+  const keys: string[] = props.keys !== undefined && props.keys !== null ? props.keys as string[] : [];
+  let titles: string[] = keys;
+  if (props.titles !== undefined && props.titles !== null) titles = props.titles as string[];
+  else if (props.labels !== undefined && props.labels !== null) titles = props.labels as string[];
+  const firstKey = keys.length > 0 ? keys[0] : "";
+  const [own, setOwn] = useState(firstKey);
+  let active = own;
+  if (props.active !== undefined && props.active !== null) active = String(props.active);
+  let index = indexOfKey(keys, active);
+  if (index < 0) index = keys.length > 0 ? 0 : -1;
+  const children: Element[] = props.children !== undefined && props.children !== null
+    ? props.children as Element[]
+    : [];
+  const pick = (next: number): void => {
+    if (next < 0 || next >= keys.length) return;
+    const key = keys[next];
+    setOwn(key);
+    const changed = props.onChange;
+    if (changed !== undefined && changed !== null) (changed as fn)(key);
+  };
+  const kids: Element[] = [];
+  kids.push(TabStrip({
+    labels: titles,
+    active: index >= 0 ? index : 0,
+    size: 2,
+    onSelect: (next: number): void => { pick(next); },
+  }));
+  if (index >= 0 && index < children.length) kids.push(children[index]);
+  const columnProps: any = { gap: 0, align: Align.Stretch };
+  if (props.grow !== undefined) columnProps.grow = props.grow;
+  if (props.size !== undefined) columnProps.size = props.size;
+  if (props.focusKey !== undefined) columnProps.focusKey = props.focusKey;
+  return Column(columnProps, kids);
+}
+
+export const TabsView: fn = component(TabsViewBody);
