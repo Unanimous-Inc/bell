@@ -1,0 +1,70 @@
+// Keyed children: reordering and removing a list keeps the state of the
+// components that stayed, and unmounting one runs its effect cleanup.
+
+import { createApp, Element, Column, Label, component, useState, useEffect, statsOf } from "../../src/main.tdm";
+
+let bumpA: (() => void) | null = null;
+let bumpB: (() => void) | null = null;
+let unmounted = 0;
+
+fn ItemBody(props: any): Element {
+  const [n, setN] = useState(0);
+  const bump = (): void => { setN(n + 1); };
+  if (props.id === "a") bumpA = bump;
+  if (props.id === "b") bumpB = bump;
+  useEffect(() => {
+    return () => { unmounted++; };
+  }, []);
+  return Label({ text: props.id + ":" + String(n) });
+}
+
+const Item = component(ItemBody);
+let order: string[] = ["a", "b", "c"];
+let redraw: (() => void) | null = null;
+
+fn View(): Element {
+  const [tick, setTick] = useState(0);
+  redraw = (): void => { setTick(tick + 1); };
+  return Column({},
+    order.map((id: string): Element => Item({ key: id, id: id }))
+  );
+}
+
+const app = createApp(View);
+app.screen.resize(20, 6);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("a:0") && text.includes("b:0") && text.includes("c:0"), "the first list: [" + text + "]");
+const created = statsOf(app).created;
+
+const pressB = bumpB as () => void;
+pressB();
+app.paint();
+text = app.screen.text();
+assert(text.includes("b:1"), "b's own state changed: [" + text + "]");
+assert(text.includes("a:0") && text.includes("c:0"), "the other items kept their state");
+assert(statsOf(app).created === created, "no widget was recreated by b's state change");
+
+order = ["c", "a", "b"];
+const redraw1 = redraw as () => void;
+redraw1();
+app.paint();
+text = app.screen.text();
+const ci = text.indexOf("c:0");
+const ai = text.indexOf("a:0");
+const bi = text.indexOf("b:1");
+assert(ci >= 0 && ai >= 0 && bi >= 0 && ci < ai && ai < bi, "the keyed list reordered in place: [" + text + "]");
+assert(statsOf(app).created === created, "reordering did not create widgets");
+assert(unmounted === 0, "nothing unmounted on a reorder");
+
+order = ["c", "b"];
+const redraw2 = redraw as () => void;
+redraw2();
+app.paint();
+text = app.screen.text();
+assert(!text.includes("a:"), "a was removed: [" + text + "]");
+assert(text.includes("c:0") && text.includes("b:1"), "c and b kept their state after removing a");
+assert(unmounted === 1, "removing a ran its effect cleanup once, got " + String(unmounted));
+assert(statsOf(app).created === created, "removal reused the surviving widgets");
+
+println("0024-keys ok");
