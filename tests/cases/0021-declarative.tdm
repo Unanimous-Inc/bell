@@ -1,0 +1,43 @@
+// The declarative layer: an element tree renders through the existing widgets,
+// state re-renders the tree, and the widget is reused across the render.
+
+import { createApp, Element, Box, Column, Row, Label, Button, useState, statsOf } from "../../src/main.tdm";
+
+let bump: (() => void) | null = null;
+let renders = 0;
+
+fn Counter(): Element {
+  const [count, setCount] = useState(0);
+  renders++;
+  bump = (): void => { setCount(count + 1); };
+  return Column({ gap: 1 }, [
+    Label({ text: "count: " + String(count) }),
+    Label({ text: "stable" }),
+  ]);
+}
+
+fn View(): Element {
+  return Box({ title: "demo", padding: 1 }, [Counter()]);
+}
+
+const app = createApp(View);
+app.screen.resize(30, 9);
+app.paint();
+const first = app.screen.text();
+assert(first.includes("demo"), "the box title drew: [" + first + "]");
+assert(first.includes("count: 0"), "the counter started at zero: [" + first + "]");
+assert(first.includes("stable"), "the second label drew: [" + first + "]");
+
+const before = statsOf(app);
+const renderedBefore = renders;
+const stats = before;
+const created = stats.created;
+(renders);
+bump = bump as (() => void);
+bump();
+app.paint();
+assert(app.screen.text().includes("count: 1"), "the counter re-rendered: [" + app.screen.text() + "]");
+assert(statsOf(app).created === created, "no widget was recreated on state change: " + String(statsOf(app).created) + " vs " + String(created));
+assert(renders === renderedBefore + 1, "the component ran once more");
+
+println("0021-declarative ok");
