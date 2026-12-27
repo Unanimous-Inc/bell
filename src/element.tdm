@@ -225,6 +225,16 @@ export fn DiffView(props?: any): Element {
   return make("diffview", props, null);
 }
 
+// A markdown document: `markdown` (or `text`) holds the source. Headings,
+// paragraphs wrapped to the width, bullet and numbered lists, styled fenced
+// code blocks, blockquotes, inline bold/italic/code spans and horizontal rules
+// are drawn through the pager's windowed rows; arrows, PageUp/PageDown/space,
+// Home/End and the wheel scroll it, and `onWindow(start, count)` reports the
+// visible rows. The document reflows when the width changes.
+export fn MarkdownView(props?: any): Element {
+  return make("markdownview", props, null);
+}
+
 // A dialog on the app's modal stack. `open` controls it; `onClose` sees an
 // escape close.
 export fn Dialog(props?: any, children?: any): Element {
