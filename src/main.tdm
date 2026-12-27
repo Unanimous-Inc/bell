@@ -84,6 +84,8 @@ export { KeyedListView } from "./keyedlist.tdm";
 export { DataTableView } from "./datatable.tdm";
 export { CommandRegistry, normalizeChord, chordOf } from "./keymap.tdm";
 export { CommandPalette, ChordHints } from "./palette.tdm";
+export { FormState, useForm, FormField, Form } from "./form.tdm";
+export { required, minLength, email, all } from "./validate.tdm";
 export { InputField } from "./inputfield.tdm";
 export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
