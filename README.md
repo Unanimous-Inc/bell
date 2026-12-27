@@ -267,12 +267,16 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
   a `KeyedList` and a `Button`, Enter activates, and the focus ring follows the
   focused element.
 
+- **leaderboard** — a `DataTable` whose header clicks sort the rows and whose
+  selected row stays selected by key through the reorder.
+
 Eight programs that exercise the widgets and the low-level API directly:
 
 
 ```sh
 tandem build examples/search/main.tdm       -o /tmp/search && /tmp/search
 tandem build examples/profile/main.tdm      -o /tmp/profile && /tmp/profile
+tandem build examples/leaderboard/main.tdm  -o /tmp/board && /tmp/board
 tandem build examples/cells/main.tdm        -o /tmp/cells  && /tmp/cells
 tandem build examples/events/main.tdm       -o /tmp/events && /tmp/events
 tandem build examples/file-browser/main.tdm -o /tmp/files  && /tmp/files

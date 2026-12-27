@@ -143,6 +143,14 @@ export fn Grid(props?: any): Element {
   return make("grid", props, null);
 }
 
+// A keyed table over the keyed list: `columns`, `rows` and `keys` (parallel to
+// the rows), `widths` and `aligns` per column, `selected` by row key, a fixed
+// header with sort indicators, `onSort(column, ascending)`, `onSelect(key)`
+// and `onActivate(key)`. The body scrolls under the fixed header.
+export fn DataTable(props?: any): Element {
+  return make("datatable", props, null);
+}
+
 // A row of tabs.
 export fn TabStrip(props?: any): Element {
   return make("tabs", props, null);

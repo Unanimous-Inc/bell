@@ -18,6 +18,7 @@ import { Theme } from "./theme.tdm";
 import { Widget, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
 import { ListView } from "./listview.tdm";
 import { KeyedListView } from "./keyedlist.tdm";
+import { DataTableView } from "./datatable.tdm";
 import { InputField } from "./inputfield.tdm";
 import { TextArea } from "./textarea.tdm";
 import { Table } from "./table.tdm";
@@ -426,6 +427,10 @@ class Runtime {
       node.widget = new KeyedListView();
       return;
     }
+    if (tag === "datatable") {
+      node.widget = new DataTableView();
+      return;
+    }
     if (tag === "grid") {
       node.widget = new Table();
       return;
@@ -585,6 +590,33 @@ class Runtime {
       if (p.selected !== undefined) list.selectKey(str(p.selected, ""));
       list.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
       list.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
+      return;
+    }
+    if (tag === "datatable") {
+      const table = node.widget as DataTableView;
+      table.theme = theme;
+      const keys = p.keys !== undefined ? p.keys as string[] : [];
+      const rows = p.rows !== undefined ? p.rows as string[][] : [];
+      table.columns = p.columns !== undefined ? p.columns as string[] : [];
+      table.setData(keys, rows);
+      if (p.widths !== undefined) {
+        const widths = (p.widths as number[]).slice();
+        while (widths.length < table.columns.length) widths.push(0);
+        table.widths = widths;
+      } else if (table.widths.length !== table.columns.length) {
+        const widths: number[] = [];
+        for (let i = 0; i < table.columns.length; i++) widths.push(0);
+        table.widths = widths;
+      }
+      table.aligns = p.aligns !== undefined ? p.aligns as string[] : [];
+      if (p.sortColumn !== undefined) table.sortColumn = intOf(p.sortColumn, -1);
+      else table.sortColumn = -1;
+      if (p.ascending !== undefined) table.ascending = p.ascending === true;
+      else table.ascending = true;
+      if (p.selected !== undefined) table.selectKey(str(p.selected, ""));
+      table.onSelect = p.onSelect !== undefined && p.onSelect !== null ? (p.onSelect as fn) : null;
+      table.onActivate = p.onActivate !== undefined && p.onActivate !== null ? (p.onActivate as fn) : null;
+      table.onSort = p.onSort !== undefined && p.onSort !== null ? (p.onSort as fn) : null;
       return;
     }
     if (tag === "grid") {

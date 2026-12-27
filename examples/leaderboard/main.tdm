@@ -1,0 +1,74 @@
+// A keyed table whose header clicks sort the rows and whose selection stays on
+// the same player through the reorder.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  DataTable,
+  useState }
+from "bell";
+
+const names: string[] = ["Ada", "Grace", "Linus", "Margaret", "Alan", "Barbara"];
+const scores: string[] = ["91", "88", "84", "95", "79", "92"];
+const times: string[] = ["42", "37", "55", "48", "51", "39"];
+const keys: string[] = ["ada", "grace", "linus", "margaret", "alan", "barbara"];
+
+fn orderFor(column: number, ascending: boolean): number[] {
+  const order: number[] = [0, 1, 2, 3, 4, 5];
+  if (column < 0) return order;
+  order.sort((a: number, b: number): number => {
+    let delta = 0;
+    if (column === 1) delta = parseInt(scores[a], 10) - parseInt(scores[b], 10);
+    else if (column === 2) delta = parseInt(times[a], 10) - parseInt(times[b], 10);
+    else {
+      if (names[a] < names[b]) delta = -1;
+      else if (names[a] > names[b]) delta = 1;
+    }
+    return ascending ? delta : -delta;
+  });
+  return order;
+}
+
+fn App(): Element {
+  const [selected, setSelected] = useState("ada");
+  const [sortColumn, setSortColumn] = useState(0);
+  const [ascending, setAscending] = useState(true);
+  const [picked, setPicked] = useState("click a header to sort · arrows move");
+  const order = orderFor(sortColumn, ascending);
+  const rowKeys: string[] = [];
+  const rows: string[][] = [];
+  for (const i of order) {
+    rowKeys.push(keys[i]);
+    rows.push([names[i], scores[i], times[i]]);
+  }
+  return Box({ title: "bell — leaderboard", padding: 1 }, [
+    Column({}, [
+      DataTable({
+        columns: ["Player", "Score", "Time"],
+        rows: rows,
+        keys: rowKeys,
+        widths: [12, 8, 8],
+        aligns: ["left", "right", "right"],
+        selected: selected,
+        sortColumn: sortColumn,
+        ascending: ascending,
+        size: 8,
+        onSelect: (key: string): void => {
+          setSelected(key);
+          setPicked("selected " + key);
+        },
+        onActivate: (key: string): void => { setPicked("opened " + key); },
+        onSort: (column: number, asc: boolean): void => {
+          setSortColumn(column);
+          setAscending(asc);
+        },
+      }),
+      Label({ text: "selected: " + selected + " · " + picked, dim: true }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
