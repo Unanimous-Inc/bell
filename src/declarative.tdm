@@ -32,6 +32,7 @@ import { LogViewWidget } from "./logview.tdm";
 import { DiffViewWidget } from "./diffview.tdm";
 import { MarkdownViewWidget } from "./markdownview.tdm";
 import { TreeViewWidget } from "./treeview.tdm";
+import { ComboBoxWidget } from "./combobox.tdm";
 import { ProgressBar, Spinner } from "./progress.tdm";
 import { LogPane, LogLine } from "./logpane.tdm";
 import { Scroll } from "./scroll.tdm";
@@ -481,6 +482,10 @@ class Runtime {
       node.widget = new TreeViewWidget();
       return;
     }
+    if (tag === "combobox") {
+      node.widget = new ComboBoxWidget();
+      return;
+    }
     if (tag === "progress") {
       node.widget = new ProgressBar();
       return;
@@ -811,6 +816,17 @@ class Runtime {
       if (p.nodes !== undefined && p.nodes !== null) view.setNodes(p.nodes as any[]);
       if (p.expanded !== undefined && p.expanded !== null) view.setExpanded(p.expanded as any[]);
       if (p.selected !== undefined && p.selected !== null) view.setSelected(str(p.selected, ""));
+      return;
+    }
+    if (tag === "combobox") {
+      const view = node.widget as ComboBoxWidget;
+      view.theme = theme;
+      view.onChange = p.onChange !== undefined && p.onChange !== null ? (p.onChange as fn) : null;
+      view.onPick = p.onPick !== undefined && p.onPick !== null ? (p.onPick as fn) : null;
+      view.placeholder = str(p.placeholder, "");
+      view.maxRows = p.maxRows !== undefined ? Math.max(1, intOf(p.maxRows, 6)) : 6;
+      if (p.options !== undefined && p.options !== null) view.setOptions(p.options as string[]);
+      if (p.value !== undefined && p.value !== null) view.setValue(str(p.value, ""));
       return;
     }
     if (tag === "progress") {
