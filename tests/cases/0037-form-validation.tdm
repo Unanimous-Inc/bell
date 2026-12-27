@@ -1,0 +1,81 @@
+// Form validation: an invalid submit runs nothing and shows every field's
+// error inline, typing revalidates the field, and a valid submit runs with
+// the form's values.
+
+import { createApp, Element, Box, Column, Form, FormField, useForm, required, minLength, email, all, focusByKey, focusedKeyOf } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const submitted: string[] = [];
+
+fn View(): Element {
+  const form = useForm({
+    initial: { name: "", email: "" },
+    validate: {
+      name: all([required("name is required"), minLength(2, "name is too short")]),
+      email: all([required("email is required"), email("email looks wrong")]),
+    },
+  });
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      Form({
+        form: form,
+        submitLabel: "Save",
+        onSubmit: (values: any): void => {
+          submitted.push(String(values.name) + "|" + String(values.email));
+        },
+      }, [
+        FormField({ form: form, name: "name", label: "Name", placeholder: "your name" }),
+        FormField({ form: form, name: "email", label: "Email", placeholder: "you@example.com" }),
+      ]),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(70, 18);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("Name") && text.includes("Email") && text.includes("Save"), "the form drew: [" + text + "]");
+assert(!text.includes("is required"), "no error is shown before the first submit");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "form-submit", "Tab reached the submit button, got [" + focusedKeyOf(app) + "]");
+app.dispatch(Event.makeKey("return", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(submitted.length === 0, "an invalid form did not submit");
+assert(text.includes("name is required") && text.includes("email is required"), "both errors are inline: [" + text + "]");
+
+assert(focusByKey(app, "field-name"), "focusByKey found the name field");
+app.dispatch(Event.makeText("a", false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("name is too short"), "typing revalidates the name field: [" + text + "]");
+assert(!text.includes("name is required"), "the old name error was replaced: [" + text + "]");
+
+app.dispatch(Event.makeText("d", false, false));
+app.paint();
+assert(!app.screen.text().includes("name is too short"), "a valid name clears its error: [" + app.screen.text() + "]");
+
+assert(focusByKey(app, "field-email"), "focusByKey found the email field");
+app.dispatch(Event.makeText("x", false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("email looks wrong"), "typing revalidates the email: [" + text + "]");
+app.dispatch(Event.makeText("@", false, false));
+app.dispatch(Event.makeText("b", false, false));
+app.dispatch(Event.makeText(".", false, false));
+app.dispatch(Event.makeText("c", false, false));
+app.dispatch(Event.makeText("o", false, false));
+app.paint();
+assert(!app.screen.text().includes("email looks wrong"), "a valid email clears its error: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("tab", false, false, false));
+assert(focusedKeyOf(app) === "form-submit", "Tab moved from email to submit");
+app.dispatch(Event.makeKey("return", false, false, false));
+app.paint();
+assert(submitted.length === 1 && submitted[0] === "ad|x@b.co", "the valid submit ran with values, got [" + submitted.join(",") + "]");
+assert(!app.screen.text().includes("is required"), "no errors remain after a valid submit");
+
+println("0037-form-validation ok");
