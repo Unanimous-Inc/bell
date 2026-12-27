@@ -1,0 +1,60 @@
+// Notifications: an app-level queue with severity, max visible, auto-dismiss
+// driven by advanceNotifications, and Escape dismissing the newest entry.
+
+import { createApp, Element, Box, Column, NotificationStack, notify, notificationsOf, dismissNotification, clearNotifications, advanceNotifications } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  return Box({ border: false, padding: 1 }, [
+    Column({}, [
+      NotificationStack({ maxVisible: 3, dismissKey: "escape" }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(60, 14);
+app.paint();
+
+const saved = notify(app, "Saved", "success", 1000);
+const watch = notify(app, "Watch out", "warning", 2000);
+const boom = notify(app, "Boom", "error", 3000);
+const old = notify(app, "Old", "info", 500);
+app.paint();
+let text = app.screen.text();
+assert(notificationsOf(app).length === 4, "four notifications are queued");
+assert(text.includes("Watch out") && text.includes("Boom") && text.includes("Old"), "the last three are visible: [" + text + "]");
+assert(!text.includes("Saved"), "the fourth from the end is hidden by maxVisible: [" + text + "]");
+assert(text.includes("⚠") && text.includes("✖"), "severity icons drew: [" + text + "]");
+
+advanceNotifications(app, 600);
+app.paint();
+text = app.screen.text();
+assert(notificationsOf(app).length === 3, "Old expired on the test clock, got " + String(notificationsOf(app).length));
+assert(!text.includes("Old"), "the expired notification is gone: [" + text + "]");
+assert(text.includes("Saved") && text.includes("Watch out") && text.includes("Boom"), "the remaining three are visible: [" + text + "]");
+
+advanceNotifications(app, 500);
+app.paint();
+text = app.screen.text();
+assert(notificationsOf(app).length === 2, "Saved expired next, got " + String(notificationsOf(app).length));
+assert(!text.includes("Saved"), "Saved left the screen: [" + text + "]");
+assert(text.includes("Watch out") && text.includes("Boom"), "the longer-lived entries remain");
+
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(notificationsOf(app).length === 1, "Escape dismissed the newest, got " + String(notificationsOf(app).length));
+assert(!text.includes("Boom") && text.includes("Watch out"), "the newest left and the older stayed: [" + text + "]");
+
+assert(dismissNotification(app, watch), "dismissNotification removed the id");
+assert(notificationsOf(app).length === 0, "the queue is empty");
+assert(!dismissNotification(app, watch), "removing a missing id reports false");
+
+notify(app, "Sticky", "info", 0);
+advanceNotifications(app, 100000);
+assert(notificationsOf(app).length === 1, "a sticky notification stays on the clock");
+clearNotifications(app);
+assert(notificationsOf(app).length === 0, "clearNotifications emptied the queue");
+
+println("0040-notifications ok");
