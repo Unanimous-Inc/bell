@@ -1,0 +1,119 @@
+// SplitPane: a horizontal split resizes from a divider drag and from arrows,
+// a vertical split moves with up/down, and the minimum sizes clamp both.
+
+import { createApp, Element, Column, Label, SplitPane, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  const [split, setSplit] = useState(8);
+  return Column({}, [
+    Label({ text: "split=" + String(split) + ";", size: 1 }),
+    SplitPane({
+      orientation: "horizontal",
+      split: split,
+      minFirst: 4,
+      minSecond: 4,
+      grow: true,
+      onChange: (next: number): void => { setSplit(next); },
+    }, [
+      Label({ text: "LEFT", wrap: false }),
+      Label({ text: "RIGHT", wrap: false }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(24, 6);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("split=8;"), "the controlled split is drawn: [" + text + "]");
+assert(app.screen.buf.get(0, 1) === "L", "the first pane starts at the left edge");
+assert(app.screen.buf.get(8, 1) === "│", "the divider sits after eight cells");
+assert(app.screen.buf.get(9, 1) === "R", "the second pane starts after the divider");
+
+app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("split=9;"), "right grew the first pane by one: [" + text + "]");
+assert(app.screen.buf.get(9, 1) === "│" && app.screen.buf.get(10, 1) === "R", "the divider followed the key");
+
+// Drag: press on the divider, move six cells right, release. A move after the
+// release is not a drag any more.
+app.dispatch(Event.makeMouse(9, 1, 0, "press", 0));
+app.dispatch(Event.makeMouse(12, 1, 0, "move", 0));
+app.paint();
+text = app.screen.text();
+assert(text.includes("split=12;"), "moving the held divider resized the split: [" + text + "]");
+assert(app.screen.buf.get(12, 1) === "│", "the divider is drawn where the drag left it");
+app.dispatch(Event.makeMouse(12, 1, 0, "release", 0));
+app.dispatch(Event.makeMouse(4, 1, 0, "move", 0));
+app.paint();
+assert(app.screen.text().includes("split=12;"), "a move after release does not resize: [" + app.screen.text() + "]");
+
+// Minimums: holding left stops at minFirst, holding right stops at
+// width - divider - minSecond.
+for (let i = 0; i < 20; i++) app.dispatch(Event.makeKey("left", false, false, false));
+app.paint();
+assert(app.screen.text().includes("split=4;"), "the first pane clamps at minFirst: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+assert(app.screen.text().includes("split=4;"), "home goes to the first minimum: [" + app.screen.text() + "]");
+for (let i = 0; i < 40; i++) app.dispatch(Event.makeKey("right", false, false, false));
+app.paint();
+assert(app.screen.text().includes("split=19;"), "the second pane clamps at minSecond: [" + app.screen.text() + "]");
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+assert(app.screen.text().includes("split=19;"), "end goes to the second maximum: [" + app.screen.text() + "]");
+
+// Vertical: the panes are stacked and up/down resize; an unset split is half.
+fn Stacked(): Element {
+  const [split, setSplit] = useState(3);
+  return Column({}, [
+    Label({ text: "vsplit=" + String(split) + ";", size: 1 }),
+    SplitPane({
+      orientation: "vertical",
+      split: split,
+      minFirst: 2,
+      minSecond: 2,
+      grow: true,
+      onChange: (next: number): void => { setSplit(next); },
+    }, [
+      Label({ text: "TOP", wrap: false }),
+      Label({ text: "BOTTOM", wrap: false }),
+    ]),
+  ]);
+}
+
+const vertical = createApp(Stacked, { focusRing: false });
+vertical.screen.resize(20, 8);
+vertical.paint();
+text = vertical.screen.text();
+assert(text.includes("vsplit=3;"), "the vertical split is drawn: [" + text + "]");
+assert(vertical.screen.buf.get(0, 4) === "─", "the divider is a rule three rows down");
+assert(vertical.screen.buf.get(0, 5) === "B", "the second pane starts below the divider");
+vertical.dispatch(Event.makeKey("down", false, false, false));
+vertical.paint();
+text = vertical.screen.text();
+assert(text.includes("vsplit=4;"), "down grew the top pane: [" + text + "]");
+assert(vertical.screen.buf.get(0, 5) === "─" && vertical.screen.buf.get(0, 6) === "B", "the rule moved down");
+vertical.dispatch(Event.makeKey("up", false, false, false));
+vertical.paint();
+assert(vertical.screen.text().includes("vsplit=3;"), "up shrank it back: [" + vertical.screen.text() + "]");
+
+fn Auto(): Element {
+  return SplitPane({
+    orientation: "horizontal",
+    grow: true,
+  }, [
+    Label({ text: "A", wrap: false }),
+    Label({ text: "B", wrap: false }),
+  ]);
+}
+
+const auto = createApp(Auto, { focusRing: false });
+auto.screen.resize(21, 3);
+auto.paint();
+assert(auto.screen.buf.get(10, 0) === "│", "an unset split takes half the room");
+assert(auto.screen.buf.get(11, 0) === "B", "and the second pane follows the divider");
+
+println("0045-splitpane ok");
