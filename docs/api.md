@@ -4,7 +4,7 @@ Everything a program can call, by module. The surface grows one unit at a time,
 and this document is the record: if a call is not here, it is not public.
 
 ```tandem
-import { … } from "../bell/src/main.tdm";
+import { … } from "bell";
 ```
 
 ## `App` — the loop (`src/app.tdm`)
