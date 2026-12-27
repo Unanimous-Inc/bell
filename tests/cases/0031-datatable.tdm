@@ -1,0 +1,78 @@
+// DataTable: columns, widths and alignment draw; the header stays fixed while
+// the selected row scrolls the body; selection is reported and carried by key.
+
+import { createApp, Element, Box, Column, Label, DataTable, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const baseKeys: string[] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"];
+const baseRows: string[][] = [
+  ["row-0", "10"], ["row-1", "20"], ["row-2", "30"], ["row-3", "40"],
+  ["row-4", "50"], ["row-5", "60"], ["row-6", "70"], ["row-7", "80"],
+];
+const moves: string[] = [];
+const acts: string[] = [];
+
+fn View(): Element {
+  const [selected, setSelected] = useState("r0");
+  return Box({ border: false, padding: 1 }, [
+    Column({ gap: 1 }, [
+      Label({ text: "selected=" + selected, size: 1 }),
+      DataTable({
+        columns: ["Name", "Score"],
+        rows: baseRows,
+        keys: baseKeys,
+        widths: [10, 6],
+        aligns: ["left", "right"],
+        selected: selected,
+        size: 7,
+        onSelect: (key: string): void => {
+          moves.push(key);
+          setSelected(key);
+        },
+        onActivate: (key: string): void => { acts.push(key); },
+      }),
+    ]),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(32, 14);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("Name") && text.includes("Score"), "the header drew: [" + text + "]");
+assert(text.includes("row-0" + "          " + "10"), "the fixed widths and right alignment drew: [" + text + "]");
+assert(text.includes("selected=r0"), "the initial row key is selected: [" + text + "]");
+assert(text.includes("row-4") && !text.includes("row-5"), "the first body viewport is rows 0..4: [" + text + "]");
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.dispatch(Event.makeKey("down", false, false, false));
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=r3"), "three downs selected r3: [" + text + "]");
+assert(moves.length === 3 && moves[0] === "r1" && moves[2] === "r3", "onSelect reported keys, got " + String(moves.length));
+
+app.dispatch(Event.makeKey("down", false, false, false));
+app.dispatch(Event.makeKey("down", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=r5"), "r5 is selected after five downs: [" + text + "]");
+assert(text.includes("Name") && text.includes("Score"), "the header stays fixed after scrolling: [" + text + "]");
+assert(text.includes("row-5") && text.includes("row-1"), "the body scrolled to show r5: [" + text + "]");
+assert(!text.includes("row-0"), "the top row scrolled out: [" + text + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("selected=r7") && text.includes("row-7"), "end selected and revealed r7: [" + text + "]");
+assert(text.includes("Name"), "the header is still fixed at the end: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.dispatch(Event.makeKey("return", false, false, false));
+assert(acts.length === 1 && acts[0] === "r0", "return activated the selected key, got " + String(acts.length));
+
+app.dispatch(Event.makeMouse(13, 5, 0, "press", 0));
+app.paint();
+assert(app.screen.text().includes("selected=r1"), "clicking the second body row selected r1: [" + app.screen.text() + "]");
+
+println("0031-datatable ok");
