@@ -1,0 +1,92 @@
+// TextInput: a controlled single-line field with a visible cursor, editing
+// keys, and both onChange/onSubmit and their lowercase spellings.
+
+import { createApp, Element, Column, Label, TextInput, useState } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const submits: string[] = [];
+const changes: string[] = [];
+
+fn View(): Element {
+  const [value, setValue] = useState("ac");
+  return Column({}, [
+    Label({ text: "value=" + value }),
+    TextInput({
+      value: value,
+      placeholder: "type here",
+      size: 1,
+      onChange: (next: string): void => {
+        changes.push(next);
+        setValue(next);
+      },
+      onSubmit: (next: string): void => { submits.push(next); },
+    }),
+  ]);
+}
+
+const app = createApp(View);
+app.screen.resize(30, 8);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("value=ac"), "the initial value is ac: [" + text + "]");
+
+app.dispatch(Event.makeText("b", false, false));
+app.paint();
+assert(app.screen.text().includes("value=acb"), "typing appends at the initial cursor: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("left", false, false, false));
+app.dispatch(Event.makeText("X", false, false));
+app.paint();
+assert(app.screen.text().includes("value=acXb"), "left then typing inserts before b: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("backspace", false, false, false));
+app.paint();
+assert(app.screen.text().includes("value=acb"), "backspace deletes before the cursor: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.dispatch(Event.makeText(">", false, false));
+app.paint();
+assert(app.screen.text().includes("value=>acb"), "home moves the cursor to the start: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("delete", false, false, false));
+app.paint();
+assert(app.screen.text().includes("value=>cb"), "delete removes under the cursor: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.dispatch(Event.makeText("!", false, false));
+app.paint();
+assert(app.screen.text().includes("value=>cb!"), "end moves the cursor to the end: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("a", true, false, false));
+app.dispatch(Event.makeText("z", false, false));
+app.paint();
+assert(app.screen.text().includes("value=z"), "ctrl+a selects all and typing replaces: [" + app.screen.text() + "]");
+
+app.dispatch(Event.makeKey("return", false, false, false));
+assert(submits.length === 1 && submits[0] === "z", "return submitted z, got " + String(submits.length));
+assert(changes.length >= 1 && changes[changes.length - 1] === "z", "onChange saw the final value");
+
+const lowerSubmits: string[] = [];
+
+fn LowerView(): Element {
+  const [value, setValue] = useState("hi");
+  return Column({}, [
+    Label({ text: "lower=" + value }),
+    TextInput({
+      value: value,
+      onchange: (next: string): void => { setValue(next); },
+      onsubmit: (next: string): void => { lowerSubmits.push(next); },
+    }),
+  ]);
+}
+
+const lower = createApp(LowerView);
+lower.screen.resize(24, 6);
+lower.paint();
+lower.dispatch(Event.makeText("!", false, false));
+lower.paint();
+assert(lower.screen.text().includes("lower=hi!"), "the lowercase onchange spelling works: [" + lower.screen.text() + "]");
+lower.dispatch(Event.makeKey("return", false, false, false));
+assert(lowerSubmits.length === 1 && lowerSubmits[0] === "hi!", "the lowercase onsubmit spelling works");
+
+println("0028-text-input ok");
