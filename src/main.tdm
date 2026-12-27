@@ -78,6 +78,7 @@ from "./layout.tdm";
 export { Widget, Frame, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm";
 export { Theme } from "./theme.tdm";
 export { FocusRing } from "./focus.tdm";
+export { drawFocusRing } from "./focusring.tdm";
 export { ListView } from "./listview.tdm";
 export { KeyedListView } from "./keyedlist.tdm";
 export { InputField } from "./inputfield.tdm";
@@ -122,5 +123,7 @@ export {
   useApp,
   component,
   createApp,
+  focusByKey,
+  focusedKeyOf,
   statsOf }
 from "./declarative.tdm";
