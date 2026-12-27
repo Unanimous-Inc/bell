@@ -401,6 +401,58 @@ cursor; the viewport scrolls to keep the cursor visible, and a wide glyph
 moves one step. An initial controlled value puts the cursor at its end. The
 low-level `TextArea` widget remains exported unchanged.
 
+## Tabs and split panes
+
+`TabsView` is the tab bar with its content: `keys` name the tabs, `titles`
+are the labels on the strip, `active` is the key of the open tab, and
+`onChange(key)` reports a new one. Children line up with `keys`:
+
+```tandem
+TabsView({
+  keys: ["overview", "activity"],
+  titles: ["Overview", "Activity"],
+  active: tab,
+  grow: true,
+  onChange: (key: string): void => setTab(key),
+}, [
+  OverviewPanel(),
+  ActivityPanel(),
+])
+```
+
+Left and right (and h/l, Home/End) move along the strip while the view has
+the focus, and a click on the bar picks the tab under the pointer; Tab still
+moves the focus out of the bar. An `active` key that is not in `keys` falls
+back to the first tab. Only the active tab's child is mounted: the other
+children are not laid out, drawn or focusable, so a tab's local state starts
+fresh when it is left and comes back (lift shared state above the view).
+`TabsView` draws over the low-level `Tabs` strip, which stays exported for
+a bar with no content.
+
+`SplitPane` is two children and a one-cell divider. `orientation` is
+`"horizontal"` (the default: panes side by side) or `"vertical"` (one above
+the other); `split` is the number of cells the first pane gets; `minFirst`
+and `minSecond` clamp it:
+
+```tandem
+SplitPane({
+  orientation: "horizontal",
+  split: width,
+  minFirst: 12,
+  minSecond: 8,
+  grow: true,
+  onChange: (next: number): void => setWidth(next),
+}, [Left(), Right()])
+```
+
+Both panes are always mounted, so their state survives a resize. An unset
+`split` (or `-1`) takes half the room. While the view has the focus the
+arrows along the split axis (h/l too) move the divider by `step` (one cell
+by default) and Home/End go to the two minimums; a press on the divider
+starts a drag that follows the pointer until release and reports every new
+size through `onChange`. When the frame is smaller than both minimums the
+room is halved instead of overflowing it.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks
