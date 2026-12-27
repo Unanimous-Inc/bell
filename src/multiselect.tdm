@@ -1,0 +1,187 @@
+// A multi-select keyed list: the active row is one key, and the selection is a
+// set of keys that survives reorders and filtering.
+//
+// Space or a plain click toggles the active row; Shift+Up/Down and Shift+click
+// select the range from the anchor to the row that moved, adding each key in
+// between. Arrows without Shift only move the active row, leaving the set
+// alone. `onSelectionChange(keys)` reports the new key set; `onSelect` is the
+// active row key and `onActivate` fires on Return.
+
+import { Buffer } from "./buffer.tdm";
+import { Style } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { KeyedListView } from "./keyedlist.tdm";
+
+export class MultiSelectListView extends KeyedListView {
+  selection: string[] = [];
+  anchorKey: string = "";
+  rangeBase: string[] = [];
+  ranging: boolean = false;
+  onSelectionChange: ((keys: string[]) => void) | null = null;
+
+  isSelected(key: string): boolean {
+    if (key === "") return false;
+    for (const chosen of this.selection) {
+      if (chosen === key) return true;
+    }
+    return false;
+  }
+
+  setSelection(keys: string[]): void {
+    const kept: string[] = [];
+    for (const key of keys) {
+      if (!this.isSelectedIn(kept, key) && this.indexOfKey(key) >= 0) kept.push(key);
+    }
+    let same = kept.length === this.selection.length;
+    if (same) {
+      for (let i = 0; i < kept.length; i++) {
+        if (kept[i] !== this.selection[i]) same = false;
+      }
+    }
+    if (same) return;
+    this.selection = kept;
+    this.ranging = false;
+  }
+
+  private isSelectedIn(list: string[], key: string): boolean {
+    for (const chosen of list) {
+      if (chosen === key) return true;
+    }
+    return false;
+  }
+
+  private report(): void {
+    const changed = this.onSelectionChange;
+    if (changed !== null) changed(this.selection.slice());
+  }
+
+  toggleKey(key: string): void {
+    if (key === "" || this.indexOfKey(key) < 0) return;
+    const kept: string[] = [];
+    let removed = false;
+    for (const chosen of this.selection) {
+      if (chosen === key) removed = true;
+      else kept.push(chosen);
+    }
+    if (!removed) kept.push(key);
+    this.selection = kept;
+    this.anchorKey = key;
+    this.ranging = false;
+    this.report();
+  }
+
+  beginRange(): void {
+    if (this.ranging) return;
+    this.rangeBase = this.selection.slice();
+    this.ranging = true;
+  }
+
+  selectRange(toKey: string): void {
+    this.beginRange();
+    const fromIndex = this.indexOfKey(this.anchorKey);
+    const toIndex = this.indexOfKey(toKey);
+    if (toIndex < 0) return;
+    if (fromIndex < 0) {
+      this.anchorKey = toKey;
+      this.selection = [];
+      const key = this.keyOf(toIndex);
+      if (!this.isSelected(key)) this.selection.push(key);
+      this.report();
+      return;
+    }
+    const start = fromIndex < toIndex ? fromIndex : toIndex;
+    const end = fromIndex < toIndex ? toIndex : fromIndex;
+    const next: string[] = [];
+    for (const key of this.rangeBase) {
+      if (!this.isSelectedIn(next, key)) next.push(key);
+    }
+    for (let i = start; i <= end; i++) {
+      const key = this.keyOf(i);
+      if (!this.isSelectedIn(next, key)) next.push(key);
+    }
+    this.selection = next;
+    this.report();
+  }
+
+  private activeIndexOrFirst(): number {
+    const index = this.selectedIndex();
+    return index >= 0 ? index : this.totalRows() > 0 ? 0 : -1;
+  }
+
+  private moveAndMaybeRange(delta: number, extend: boolean): void {
+    const total = this.totalRows();
+    if (total === 0) return;
+    const current = this.activeIndexOrFirst();
+    if (!extend) this.ranging = false;
+    if (this.anchorKey === "" || !extend) this.anchorKey = this.keyOf(current);
+    let next = current + delta;
+    if (next < 0) next = 0;
+    if (next > total - 1) next = total - 1;
+    this.selectIndex(next, true);
+    if (extend) this.selectRange(this.keyOf(next));
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Key) {
+      if (event.name === "space" && !event.ctrl && !event.alt) {
+        const index = this.activeIndexOrFirst();
+        if (index >= 0) this.toggleKey(this.keyOf(index));
+        return true;
+      }
+      if (event.name === "down" || event.name === "j") {
+        this.moveAndMaybeRange(1, event.shift);
+        return true;
+      }
+      if (event.name === "up" || event.name === "k") {
+        this.moveAndMaybeRange(-1, event.shift);
+        return true;
+      }
+      if (event.name === "pagedown" || event.name === "pageup") {
+        const page = Math.max(1, this.viewportRows() - 1);
+        const delta = event.name === "pagedown" ? page : -page;
+        this.moveAndMaybeRange(delta, event.shift);
+        return true;
+      }
+      if (event.name === "home" || event.name === "end") {
+        const total = this.totalRows();
+        if (total === 0) return true;
+        const current = this.activeIndexOrFirst();
+        if (!event.shift) this.ranging = false;
+        if (this.anchorKey === "" || !event.shift) this.anchorKey = this.keyOf(current);
+        const target = event.name === "home" ? 0 : total - 1;
+        this.selectIndex(target, true);
+        if (event.shift) this.selectRange(this.keyOf(target));
+        return true;
+      }
+    }
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.setOffset(this.windowStart() - event.wheel * 3);
+        return true;
+      }
+      if (event.action === "press") {
+        const row = this.windowStart() + (event.y - this.rect.y);
+        if (row >= 0 && row < this.totalRows()) {
+          const key = this.keyOf(row);
+          this.selectIndex(row, true);
+          if (event.shift) {
+            if (this.anchorKey === "") this.anchorKey = key;
+            this.selectRange(key);
+          } else {
+            this.toggleKey(key);
+          }
+          return true;
+        }
+      }
+      return true;
+    }
+    return super.handle(event);
+  }
+
+  rowText(index: number): string {
+    const key = this.keyOf(index);
+    const box = this.isSelected(key) ? "☑ " : "☐ ";
+    return box + this.itemOf(index);
+  }
+}
