@@ -4,7 +4,7 @@
 // and hyperlink, a diffing writer, an input decoder, a constraint layout, a set
 // of widgets, a focus ring, and a loop that draws when something changed.
 //
-//     import { App, Buffer, Rect, rgb, ansi } from "../bell/src/main.tdm";
+//     import { App, Buffer, Rect, rgb, ansi } from "bell";
 //
 //     const app = new App({ mouse: true });
 //     app.onFrame = (a: App): void => {
