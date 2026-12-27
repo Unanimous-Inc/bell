@@ -79,6 +79,7 @@ export { Widget, Frame, Text, Panel, Stack, Spacer, Divider } from "./widget.tdm
 export { Theme } from "./theme.tdm";
 export { FocusRing } from "./focus.tdm";
 export { ListView } from "./listview.tdm";
+export { KeyedListView } from "./keyedlist.tdm";
 export { InputField } from "./inputfield.tdm";
 export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
@@ -99,8 +100,10 @@ export {
   Gap,
   Button,
   TextField,
+  TextInput,
   Editor,
   List,
+  KeyedList,
   Grid,
   TabStrip,
   Progress,
