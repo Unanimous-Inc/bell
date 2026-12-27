@@ -525,6 +525,34 @@ wheel, the scrollbar and `onWindow(start, count)` behave as they do in a
 `LogView`. A diff does not wrap (`w` is ignored); `follow` is off unless asked
 for, so a diff opens at its first hunk.
 
+## A markdown view
+
+`MarkdownView` renders a markdown document into the same windowed rows the
+pager uses:
+
+```tandem
+MarkdownView({ markdown: readme, grow: true })
+```
+
+- **Blocks.** ATX headings (`#`, `##`, `###`) draw in the heading, title and
+  accent styles without their `#` markers; paragraphs are wrapped to the width
+  of the rectangle; bullet lists (`- `, `* `, `+ `) draw `• ` and indent their
+  continuation lines; numbered lists keep their `1. ` marker and indent the
+  same amount; blockquotes (`> `) draw a `│ ` bar in the dim style; fenced
+  code blocks draw each line in the accent on the surface with no inline
+  parsing and no wrapping; horizontal rules (`---`, `***`, `___`) draw as a
+  full-width line. Blocks are separated by a blank row, except consecutive
+  list items.
+- **Inline.** `**bold**` is bold, `*italic*` and `_italic_` are italic, and
+  `` `code` `` draws in the accent on the surface. The markup is parsed before
+  wrapping, so a span that wraps keeps its style on both rows, and a marker
+  that never closes is left as plain text.
+- **Scrolling.** `MarkdownView` is a `LogView` subclass: arrows (j/k),
+  PageUp/PageDown/space, Home/End and the wheel scroll, the scrollbar is drawn,
+  and `onWindow(start, count)` reports the visible rows. The document is
+  reflowed when the rectangle's width changes. There is no wrap key (`w` is
+  ignored); `follow` is off unless asked for, so a document opens at its top.
+
 ## Forms and validation
 
 `useForm({ initial, validate })` returns a `FormState` controller that tracks

@@ -1,0 +1,71 @@
+// A markdown document rendered with headings, wrapped paragraphs, lists,
+// styled code blocks, quotes, inline spans and rules, scrolled like a pager.
+//
+//   tandem build examples/markdown/main.tdm -o markdown && ./markdown [file]
+//
+// Without a file it renders the README beside the current directory when there
+// is one, and a short sample document otherwise. Up/down and the page keys
+// scroll, Home and End go to the ends, q quits.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  MarkdownView,
+  Event,
+  EventKind,
+  useState,
+  useApp }
+from "bell";
+
+const sample: string = "# bell — markdown\n\nA document rendered in rows: *italic*, **bold** and `code` spans,\nbullets, quotes and fenced code blocks.\n\n- headings\n- wrapped paragraphs\n- lists\n\n> A quote, drawn with a bar.\n\n---\n\n```tandem\nfn App(): Element {\n  return MarkdownView({ markdown: doc, grow: true });\n}\n```\n\nThat is all.\n";
+
+fn loadDocument(): string {
+  if (argv.length > 0) {
+    try {
+      return fs.readFile(String(argv[0]));
+    } catch (e) {
+      return sample;
+    }
+  }
+  try {
+    const readme = fs.readFile("README.md");
+    if (readme !== "") return readme;
+  } catch (e) {
+    return sample;
+  }
+  return sample;
+}
+
+const document: string = loadDocument();
+
+fn App(): Element {
+  const app = useApp();
+  const [state, setState] = useState("top");
+  return Box({
+    title: "bell — markdown",
+    padding: 1,
+    onKey: (event: Event): boolean => {
+      if (event.kind === EventKind.Key && event.name === "q") {
+        app.quit();
+        return true;
+      }
+      return false;
+    },
+  }, [
+    Column({}, [
+      MarkdownView({
+        markdown: document,
+        grow: true,
+        onWindow: (start: number, count: number): void => {
+          setState("rows " + String(start) + ".." + String(start + count - 1));
+        },
+      }),
+      Label({ text: state + " · up/down and page keys scroll · q quits", dim: true, size: 1 }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();

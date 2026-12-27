@@ -1,0 +1,439 @@
+// A markdown view: a document rendered to rows and scrolled like the pager.
+//
+// The source is parsed into blocks — ATX headings (`#`, `##`, `###`), paragraphs,
+// bullet lists (`- `, `* `, `+ `), numbered lists (`1. `), blockquotes (`> `),
+// fenced code blocks, and horizontal rules (`---`, `***`, `___`) — and each
+// text block is wrapped to the width of the rectangle, with the continuation
+// lines of a list or a quote indented under its text. Inline markup is parsed
+// before wrapping: `**bold**` is bold, `*italic*` and `_italic_` are italic,
+// and `` `code` `` is drawn in the accent colour on the surface background.
+//
+// Headings draw in the heading styles (`#` heading, `##` title, `###` accent),
+// code block rows in the accent on the surface, quotes in the dim style with a
+// `│ ` bar, rules as a full-width line. The rows go through the pager's
+// LogViewWidget, so the windowing, the scrollbar, the keys (arrows,
+// PageUp/PageDown/space, Home/End, the wheel) and `onWindow` are the pager's.
+// The document is reflowed when the rectangle's width changes.
+
+import { Buffer } from "./buffer.tdm";
+import { Style, ATTR_BOLD, ATTR_ITALIC } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { LogViewWidget } from "./logview.tdm";
+import { clip, codePoints, textWidth } from "./width.tdm";
+
+class MdBlock {
+  kind: string = "";
+  level: number = 0;
+  marker: string = "";
+  text: string = "";
+  lines: string[] = [];
+}
+
+class MdInline {
+  chars: string[] = [];
+  styles: number[] = [];
+}
+
+class MdSegment {
+  text: string = "";
+  style: number = 0;
+}
+
+class MdRow {
+  text: string = "";
+  segments: MdSegment[] = [];
+}
+
+fn isDigitChar(ch: string): boolean {
+  return ch.length === 1 && ch >= "0" && ch <= "9";
+}
+
+fn isRuleLine(trimmed: string): boolean {
+  if (trimmed.length < 3) return false;
+  const first = trimmed.slice(0, 1);
+  if (first !== "-" && first !== "*" && first !== "_") return false;
+  for (let i = 1; i < trimmed.length; i++) {
+    if (trimmed.slice(i, i + 1) !== first) return false;
+  }
+  return true;
+}
+
+fn isListItem(kind: string): boolean {
+  return kind === "bullet" || kind === "numbered";
+}
+
+fn startsBlock(trimmed: string): boolean {
+  if (trimmed === "") return true;
+  if (trimmed.startsWith("```")) return true;
+  if (trimmed.startsWith("#")) return true;
+  if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) return true;
+  if (trimmed.startsWith("> ")) return true;
+  if (isRuleLine(trimmed)) return true;
+  let digits = 0;
+  while (digits < trimmed.length && isDigitChar(trimmed.slice(digits, digits + 1))) digits++;
+  if (digits > 0 && trimmed.slice(digits, digits + 2) === ". ") return true;
+  return false;
+}
+
+fn parseBlocks(source: string): MdBlock[] {
+  const blocks: MdBlock[] = [];
+  const lines = source.split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith("```")) {
+      const code = new MdBlock();
+      code.kind = "code";
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        code.lines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push(code);
+      continue;
+    }
+    if (trimmed === "") {
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("#")) {
+      let level = 0;
+      while (level < trimmed.length && trimmed.slice(level, level + 1) === "#") level++;
+      if (level >= 1 && level <= 6 && trimmed.slice(level, level + 1) === " ") {
+        const heading = new MdBlock();
+        heading.kind = "heading";
+        heading.level = level > 3 ? 3 : level;
+        heading.text = trimmed.slice(level + 1).trim();
+        blocks.push(heading);
+        i++;
+        continue;
+      }
+    }
+    if (isRuleLine(trimmed)) {
+      const rule = new MdBlock();
+      rule.kind = "rule";
+      blocks.push(rule);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) {
+      const bullet = new MdBlock();
+      bullet.kind = "bullet";
+      bullet.text = trimmed.slice(2).trim();
+      blocks.push(bullet);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("> ")) {
+      const quote = new MdBlock();
+      quote.kind = "quote";
+      quote.text = trimmed.slice(2).trim();
+      blocks.push(quote);
+      i++;
+      continue;
+    }
+    let digits = 0;
+    while (digits < trimmed.length && isDigitChar(trimmed.slice(digits, digits + 1))) digits++;
+    if (digits > 0 && trimmed.slice(digits, digits + 2) === ". ") {
+      const item = new MdBlock();
+      item.kind = "numbered";
+      item.marker = trimmed.slice(0, digits + 2);
+      item.text = trimmed.slice(digits + 2).trim();
+      blocks.push(item);
+      i++;
+      continue;
+    }
+    let text = trimmed;
+    i++;
+    while (i < lines.length && !startsBlock(lines[i].trim())) {
+      text += " " + lines[i].trim();
+      i++;
+    }
+    const paragraph = new MdBlock();
+    paragraph.kind = "paragraph";
+    paragraph.text = text;
+    blocks.push(paragraph);
+  }
+  return blocks;
+}
+
+// Inline markup into characters with a style flag each: 1 bold, 2 italic, 4
+// code. Markers that never close are left as plain text.
+fn parseInline(text: string): MdInline {
+  const out = new MdInline();
+  const chars = codePoints(text);
+  let i = 0;
+  while (i < chars.length) {
+    const ch = chars[i];
+    if (ch === "`") {
+      let j = i + 1;
+      while (j < chars.length && chars[j] !== "`") j++;
+      if (j < chars.length) {
+        for (let k = i + 1; k < j; k++) {
+          out.chars.push(chars[k]);
+          out.styles.push(4);
+        }
+        i = j + 1;
+        continue;
+      }
+    }
+    if (ch === "*" && i + 1 < chars.length && chars[i + 1] === "*") {
+      let j = i + 2;
+      while (j + 1 < chars.length && !(chars[j] === "*" && chars[j + 1] === "*")) j++;
+      if (j + 1 < chars.length) {
+        for (let k = i + 2; k < j; k++) {
+          out.chars.push(chars[k]);
+          out.styles.push(1);
+        }
+        i = j + 2;
+        continue;
+      }
+    }
+    if (ch === "*" || ch === "_") {
+      let j = i + 1;
+      while (j < chars.length && chars[j] !== ch) j++;
+      if (j < chars.length && j > i + 1) {
+        for (let k = i + 1; k < j; k++) {
+          out.chars.push(chars[k]);
+          out.styles.push(2);
+        }
+        i = j + 1;
+        continue;
+      }
+    }
+    out.chars.push(ch);
+    out.styles.push(0);
+    i++;
+  }
+  return out;
+}
+
+fn pushChar(row: MdRow, ch: string, style: number): void {
+  row.text += ch;
+  const count = row.segments.length;
+  if (count > 0 && row.segments[count - 1].style === style) {
+    row.segments[count - 1].text = row.segments[count - 1].text + ch;
+  } else {
+    const seg = new MdSegment();
+    seg.text = ch;
+    seg.style = style;
+    row.segments.push(seg);
+  }
+}
+
+// Word-wrap styled characters into rows at most `width` cells wide. A word
+// longer than the width is broken where it fills the line.
+fn wrapInline(inline: MdInline, width: number): MdRow[] {
+  const rows: MdRow[] = [];
+  const limit = Math.max(1, width);
+  let row = new MdRow();
+  let col = 0;
+  let i = 0;
+  const n = inline.chars.length;
+  while (i < n) {
+    if (inline.chars[i] === " ") {
+      if (col > 0) {
+        pushChar(row, " ", inline.styles[i]);
+        col += 1;
+      }
+      i++;
+      continue;
+    }
+    const word: string[] = [];
+    const styles: number[] = [];
+    while (i < n && inline.chars[i] !== " ") {
+      word.push(inline.chars[i]);
+      styles.push(inline.styles[i]);
+      i++;
+    }
+    let wordWidth = 0;
+    for (const c of word) wordWidth += textWidth(c);
+    if (col > 0 && col + wordWidth > limit) {
+      rows.push(row);
+      row = new MdRow();
+      col = 0;
+    }
+    for (let k = 0; k < word.length; k++) {
+      const w = textWidth(word[k]);
+      if (col > 0 && col + w > limit) {
+        rows.push(row);
+        row = new MdRow();
+        col = 0;
+      }
+      pushChar(row, word[k], styles[k]);
+      col += w;
+    }
+  }
+  if (row.text !== "" || rows.length === 0) rows.push(row);
+  return rows;
+}
+
+export class MarkdownViewWidget extends LogViewWidget {
+  markdown: string = "";
+  blocks: MdBlock[] = [];
+  segments: MdSegment[][] = [];
+  prefixes: string[] = [];
+  rowKinds: string[] = [];
+
+  constructor() {
+    super();
+    this.follow = false;
+  }
+
+  setMarkdown(text: string): void {
+    if (text === this.markdown) return;
+    this.markdown = text;
+    this.blocks = parseBlocks(text);
+    this.widthUsed = -1;
+    if (this.rect.w > 0) this.ensureWidth();
+  }
+
+  ensureWidth(): void {
+    const width = Math.max(1, this.rect.w);
+    if (width === this.widthUsed) return;
+    this.widthUsed = width;
+    this.reflow();
+    if (this.follow) this.list.offset = this.maxOffset;
+    else if (this.list.offset > this.maxOffset) this.list.offset = this.maxOffset;
+  }
+
+  baseStyleFor(kind: string): Style {
+    if (kind === "h1") return this.theme.heading;
+    if (kind === "h2") return this.theme.title;
+    if (kind === "h3") return this.theme.accent;
+    if (kind === "quote") return this.theme.dim;
+    if (kind === "code") return Style.make(this.theme.accent.fg, this.theme.surface);
+    if (kind === "rule") return this.theme.border;
+    return this.theme.text;
+  }
+
+  segStyle(base: Style, flags: number): Style {
+    let fg = base.fg;
+    let bg = base.bg;
+    let attrs = base.attrs;
+    if ((flags & 1) !== 0) attrs = attrs | ATTR_BOLD;
+    if ((flags & 2) !== 0) attrs = attrs | ATTR_ITALIC;
+    if ((flags & 4) !== 0) {
+      fg = this.theme.accent.fg;
+      bg = this.theme.surface;
+    }
+    return new Style(fg, bg, attrs);
+  }
+
+  addRow(
+    lines: string[],
+    owners: number[],
+    segs: MdSegment[][],
+    prefixes: string[],
+    kinds: string[],
+    block: number,
+    prefix: string,
+    text: string,
+    segments: MdSegment[],
+    kind: string
+  ): void {
+    lines.push(prefix + text);
+    owners.push(block);
+    segs.push(segments);
+    prefixes.push(prefix);
+    kinds.push(kind);
+  }
+
+  reflow(): void {
+    const width = Math.max(1, this.rect.w - 1);
+    const lines: string[] = [];
+    const owners: number[] = [];
+    const segs: MdSegment[][] = [];
+    const prefixes: string[] = [];
+    const kinds: string[] = [];
+    let previous = "";
+    for (let bi = 0; bi < this.blocks.length; bi++) {
+      const block = this.blocks[bi];
+      if (lines.length > 0 && !(isListItem(block.kind) && isListItem(previous))) {
+        this.addRow(lines, owners, segs, prefixes, kinds, bi, "", "", [], "blank");
+      }
+      previous = block.kind;
+      if (block.kind === "rule") {
+        this.addRow(lines, owners, segs, prefixes, kinds, bi, "", "", [], "rule");
+        continue;
+      }
+      if (block.kind === "code") {
+        for (const codeLine of block.lines) {
+          const body = new MdSegment();
+          body.text = codeLine;
+          body.style = 0;
+          const list: MdSegment[] = [];
+          if (codeLine !== "") list.push(body);
+          this.addRow(lines, owners, segs, prefixes, kinds, bi, "  ", codeLine, list, "code");
+        }
+        continue;
+      }
+      let prefix = "";
+      let continuation = "";
+      let kind = block.kind;
+      if (block.kind === "heading") {
+        kind = "h" + String(block.level);
+      } else if (block.kind === "bullet") {
+        prefix = "• ";
+        continuation = "  ";
+      } else if (block.kind === "numbered") {
+        prefix = block.marker;
+        continuation = " ".repeat(prefix.length);
+      } else if (block.kind === "quote") {
+        prefix = "│ ";
+        continuation = "│ ";
+      }
+      const inline = parseInline(block.text);
+      const firstWidth = Math.max(1, width - textWidth(prefix));
+      const wrapped = wrapInline(inline, firstWidth);
+      for (let wi = 0; wi < wrapped.length; wi++) {
+        const wrow = wrapped[wi];
+        const lead = wi === 0 ? prefix : continuation;
+        this.addRow(lines, owners, segs, prefixes, kinds, bi, lead, wrow.text, wrow.segments, kind);
+      }
+    }
+    this.rows = lines;
+    this.owners = owners;
+    this.segments = segs;
+    this.prefixes = prefixes;
+    this.rowKinds = kinds;
+    const keys: string[] = [];
+    for (let i = 0; i < lines.length; i++) keys.push("m" + String(i));
+    this.keys = keys;
+    this.list.keys = keys;
+    this.list.items = lines;
+  }
+
+  drawRow(buf: Buffer, x: number, y: number, index: number, width: number, matched: boolean): void {
+    if (width <= 0 || index < 0 || index >= this.rowKinds.length) return;
+    const kind = this.rowKinds[index];
+    if (kind === "blank") return;
+    const base = this.baseStyleFor(kind);
+    if (kind === "rule") {
+      buf.set(x, y, "─".repeat(width), base.fg, base.bg, base.attrs);
+      return;
+    }
+    let col = 0;
+    const prefix = index < this.prefixes.length ? this.prefixes[index] : "";
+    if (prefix !== "" && col < width) {
+      const shown = clip(prefix, width - col);
+      buf.set(x + col, y, shown, base.fg, base.bg, base.attrs);
+      col += textWidth(shown);
+    }
+    const segments = index < this.segments.length ? this.segments[index] : [];
+    for (const seg of segments) {
+      if (col >= width) break;
+      const style = this.segStyle(base, seg.style);
+      const shown = clip(seg.text, width - col);
+      buf.set(x + col, y, shown, style.fg, style.bg, style.attrs);
+      col += textWidth(shown);
+    }
+  }
+
+  // The document reflows itself when the width changes; there is no wrap key.
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Key && event.name === "w") return true;
+    return super.handle(event);
+  }
+}

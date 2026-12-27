@@ -1,0 +1,98 @@
+// MarkdownView: headings, wrapped paragraphs, bullets, quotes and rules, with
+// inline bold/italic/code spans styled in the cell attributes.
+
+import { createApp, Element, Column, MarkdownView, ATTR_BOLD, ATTR_ITALIC } from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+const doc: string = "# Title\n\nA paragraph with **bold** and `code` and *italic* words that is long enough to wrap at a narrow width.\n\n## Section\n\n- first item\n- second item\n\n> quoted line\n\n---\n\nTail paragraph.\n";
+
+fn View(): Element {
+  return Column({}, [
+    MarkdownView({ markdown: doc, grow: true }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(30, 20);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("Title"), "the heading text is drawn: [" + text + "]");
+assert(!text.includes("# Title"), "the heading markers are gone: [" + text + "]");
+assert(text.includes("A paragraph with bold and"), "the paragraph starts without markup: [" + text + "]");
+assert(text.includes("code and italic words that is"), "the wrapped paragraph continues on the next row: [" + text + "]");
+assert(text.includes("narrow width."), "and finishes on a third row: [" + text + "]");
+assert(!text.includes("**") && !text.includes("`"), "inline markers are consumed: [" + text + "]");
+assert(text.includes("• first item") && text.includes("• second item"), "bullets are drawn: [" + text + "]");
+assert(text.includes("│ quoted line"), "the blockquote has its bar: [" + text + "]");
+assert(text.includes("────"), "the rule is a full-width line: [" + text + "]");
+assert(text.includes("Tail paragraph."), "the last paragraph is on screen: [" + text + "]");
+
+const lines = app.screen.buf.lines();
+const cols = app.screen.buf.cols;
+let titleRow = -1;
+for (let i = 0; i < lines.length; i++) {
+  if (lines[i].includes("Title")) titleRow = i;
+}
+assert(titleRow >= 0, "the title row is on screen");
+assert(
+  (app.screen.buf.at[titleRow * cols] & ATTR_BOLD) !== 0,
+  "the heading is drawn bold"
+);
+
+let boldRow = -1;
+let boldCol = -1;
+for (let i = 0; i < lines.length; i++) {
+  const at = lines[i].indexOf("bold");
+  if (at >= 0) {
+    boldRow = i;
+    boldCol = at;
+  }
+}
+assert(boldRow >= 0, "the bold word is on screen");
+assert(
+  (app.screen.buf.at[boldRow * cols + boldCol] & ATTR_BOLD) !== 0,
+  "**bold** is drawn bold"
+);
+
+let italicRow = -1;
+let italicCol = -1;
+for (let i = 0; i < lines.length; i++) {
+  const at = lines[i].indexOf("italic");
+  if (at >= 0) {
+    italicRow = i;
+    italicCol = at;
+  }
+}
+assert(italicRow >= 0, "the italic word is on screen");
+assert(
+  (app.screen.buf.at[italicRow * cols + italicCol] & ATTR_ITALIC) !== 0,
+  "*italic* is drawn italic"
+);
+
+let codeRow = -1;
+let codeCol = -1;
+for (let i = 0; i < lines.length; i++) {
+  const at = lines[i].indexOf("code");
+  if (at >= 0) {
+    codeRow = i;
+    codeCol = at;
+  }
+}
+assert(codeRow >= 0, "the code span is on screen");
+assert(
+  app.screen.buf.bg[codeRow * cols + codeCol] !== app.screen.buf.bg[codeRow * cols + boldCol],
+  "the code span has the surface background"
+);
+
+// The whole document is longer than the rectangle: Home/End scroll the pager.
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Tail paragraph."), "End scrolled to the end: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Title"), "Home returned to the top: [" + text + "]");
+
+println("0050-markdown ok");

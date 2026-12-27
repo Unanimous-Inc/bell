@@ -97,6 +97,7 @@ export { SplitPaneView } from "./splitpane.tdm";
 export { TabsView } from "./tabview.tdm";
 export { LogViewWidget } from "./logview.tdm";
 export { DiffViewWidget } from "./diffview.tdm";
+export { MarkdownViewWidget } from "./markdownview.tdm";
 export { Spinner, ProgressBar } from "./progress.tdm";
 export { LogPane, LogLine } from "./logpane.tdm";
 export { Scroll, drawScrollbar } from "./scroll.tdm";
@@ -130,6 +131,7 @@ export {
   ScrollView,
   LogView,
   DiffView,
+  MarkdownView,
   Dialog,
   Use }
 from "./element.tdm";

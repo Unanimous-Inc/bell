@@ -30,6 +30,7 @@ import { Tabs } from "./tabs.tdm";
 import { SplitPaneView } from "./splitpane.tdm";
 import { LogViewWidget } from "./logview.tdm";
 import { DiffViewWidget } from "./diffview.tdm";
+import { MarkdownViewWidget } from "./markdownview.tdm";
 import { ProgressBar, Spinner } from "./progress.tdm";
 import { LogPane, LogLine } from "./logpane.tdm";
 import { Scroll } from "./scroll.tdm";
@@ -471,6 +472,10 @@ class Runtime {
       node.widget = new DiffViewWidget();
       return;
     }
+    if (tag === "markdownview") {
+      node.widget = new MarkdownViewWidget();
+      return;
+    }
     if (tag === "progress") {
       node.widget = new ProgressBar();
       return;
@@ -777,6 +782,18 @@ class Runtime {
       view.setSides(before, after, p.context !== undefined ? intOf(p.context, 3) : 3);
       if (p.follow !== undefined && p.follow !== null) view.setFollow(p.follow === true);
       if (p.query !== undefined && p.query !== null) view.setQuery(str(p.query, ""));
+      return;
+    }
+    if (tag === "markdownview") {
+      const view = node.widget as MarkdownViewWidget;
+      view.theme = theme;
+      view.onFollowChange = p.onFollowChange !== undefined && p.onFollowChange !== null ? (p.onFollowChange as fn) : null;
+      view.onWindow = p.onWindow !== undefined && p.onWindow !== null ? (p.onWindow as fn) : null;
+      const text = p.markdown !== undefined && p.markdown !== null
+        ? str(p.markdown, "")
+        : p.text !== undefined && p.text !== null ? str(p.text, "") : "";
+      view.setMarkdown(text);
+      if (p.follow !== undefined && p.follow !== null) view.setFollow(p.follow === true);
       return;
     }
     if (tag === "progress") {

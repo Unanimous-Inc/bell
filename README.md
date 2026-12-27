@@ -53,6 +53,7 @@ functions return data; the runtime turns them into widgets.
 | `Progress`, `Loader`, `Log`, `ScrollView` | A progress bar, a spinner frame, a scrolling log and a viewport. |
 | `LogView` | A pager over lines: follow-tail, search with match highlight and next/previous jump, and a wrap toggle. |
 | `DiffView` | A unified diff of two line lists: added/removed/context styling, inline changed spans, hunk headers with counts. |
+| `MarkdownView` | A markdown document rendered to rows: headings, wrapped paragraphs, lists, code blocks, quotes, inline spans and rules. |
 | `Dialog` | A modal on the app's modal stack, opened by `open`. |
 | `Use` | The escape hatch: place a low-level `Widget` in a declarative tree. |
 
@@ -307,6 +308,10 @@ tandem build examples/counter/main.tdm -o /tmp/counter && /tmp/counter
   config without them): added and removed rows, the changed span highlighted
   inside each changed line, and hunk headers with line counts.
 
+- **markdown** — a `MarkdownView` over a file (this README unless a path is
+  given, or a short sample document): headings, wrapped paragraphs, lists,
+  styled code blocks, quotes, inline spans and rules, scrolled like a pager.
+
 - **layout** — a screen made of constraints rather than arithmetic: two rows of
   chrome, a sidebar that is fixed while there is room for it, and a pane that
   takes what is left. Resize the window and every rectangle is resolved again.
@@ -348,6 +353,7 @@ tandem build examples/notes/main.tdm        -o /tmp/notes  && /tmp/notes
 tandem build examples/workspace/main.tdm    -o /tmp/workspace && /tmp/workspace
 tandem build examples/pager/main.tdm        -o /tmp/pager && /tmp/pager
 tandem build examples/diffview/main.tdm     -o /tmp/diffview && /tmp/diffview
+tandem build examples/markdown/main.tdm     -o /tmp/markdown && /tmp/markdown
 tandem build examples/layout/main.tdm       -o /tmp/layout && /tmp/layout
 tandem build examples/gallery/main.tdm      -o /tmp/gallery && /tmp/gallery
 tandem build examples/live-table/main.tdm   -o /tmp/table  && /tmp/table
