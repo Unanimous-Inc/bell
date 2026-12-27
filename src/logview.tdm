@@ -1,0 +1,426 @@
+// A pager over a list of lines: scrollback, follow-tail, search, wrap.
+//
+// The lines are windowed through a KeyedListView, so only the rows the rectangle
+// has room for are composed. While the view follows the tail the newest line is
+// always the last visible one; scrolling away turns following off and returning
+// to the end (End) or pressing `f` turns it back on.
+//
+// Search is a query the caller sets. Every line that contains it is a match:
+// matched rows (and the matched text inside them) are drawn in the match style,
+// `n` / Shift+n jump to the next / previous match with wrap-around, and the
+// jump brings the match into view and reports it through onMatchChange. The
+// wrap toggle (`w`) reflows each line into as many visual rows as the rectangle
+// needs, and every offset is kept in visual rows so scrolling still works.
+
+import { Buffer, Rect } from "./buffer.tdm";
+import { ColorMode, Style, COLOR_DEFAULT } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { Theme } from "./theme.tdm";
+import { Widget } from "./widget.tdm";
+import { KeyedListView } from "./keyedlist.tdm";
+import { wrappedLines } from "./layout.tdm";
+import { clip, textWidth } from "./width.tdm";
+import { drawScrollbar } from "./scroll.tdm";
+
+fn sameLines(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+// One row of text, with every occurrence of the query drawn in the match style.
+fn drawHighlighted(
+  buf: Buffer,
+  x: number,
+  y: number,
+  text: string,
+  width: number,
+  query: string,
+  base: Style,
+  hit: Style
+): void {
+  if (width <= 0) return;
+  if (query === "") {
+    buf.set(x, y, clip(text, width), base.fg, base.bg, base.attrs);
+    return;
+  }
+  const lowered = text.toLowerCase();
+  const needle = query.toLowerCase();
+  let col = 0;
+  let pos = 0;
+  while (pos < text.length && col < width) {
+    const at = lowered.indexOf(needle, pos);
+    if (at < 0) {
+      const rest = text.slice(pos);
+      buf.set(x + col, y, clip(rest, width - col), base.fg, base.bg, base.attrs);
+      break;
+    }
+    if (at > pos) {
+      const before = text.slice(pos, at);
+      buf.set(x + col, y, clip(before, width - col), base.fg, base.bg, base.attrs);
+      col += textWidth(before);
+    }
+    const found = text.slice(at, at + needle.length);
+    if (col < width) {
+      buf.set(x + col, y, clip(found, width - col), hit.fg, hit.bg, hit.attrs);
+      col += textWidth(found);
+    }
+    pos = at + needle.length;
+  }
+}
+
+export class LogViewWidget extends Widget {
+  // The windowed list underneath: its offset is the first visible visual row.
+  list: KeyedListView = new KeyedListView();
+  source: string[] = [];
+  keys: string[] = [];
+  rows: string[] = [];
+  // Which source line each visual row belongs to (wrapping makes one line many
+  // rows).
+  owners: number[] = [];
+  wrapping: boolean = false;
+  follow: boolean = true;
+  query: string = "";
+  matches: number[] = [];
+  matched: boolean[] = [];
+  matchAt: number = -1;
+  widthUsed: number = -1;
+  theme: Theme = Theme.dark();
+  onFollowChange: ((follow: boolean) => void) | null = null;
+  onMatchChange: ((index: number, count: number) => void) | null = null;
+  onWindow: ((start: number, count: number) => void) | null = null;
+  private lastStart: number = -1;
+  private lastCount: number = -1;
+
+  constructor() {
+    super();
+    this.focusableFlag = true;
+  }
+
+  get pageRows(): number {
+    return Math.max(1, this.rect.h);
+  }
+
+  get totalRows(): number {
+    return this.rows.length;
+  }
+
+  get start(): number {
+    let value = this.list.offset;
+    if (value < 0) value = 0;
+    const max = Math.max(0, this.rows.length - this.pageRows);
+    if (value > max) value = max;
+    return value;
+  }
+
+  get maxOffset(): number {
+    return Math.max(0, this.rows.length - this.pageRows);
+  }
+
+  get wrapWidth(): number {
+    return Math.max(1, this.rect.w - 1);
+  }
+
+  // ---- the row model ------------------------------------------------------
+
+  rebuild(): void {
+    const keys: string[] = [];
+    const rows: string[] = [];
+    const owners: number[] = [];
+    const width = this.wrapWidth;
+    for (let i = 0; i < this.source.length; i++) {
+      const line = this.source[i];
+      if (this.wrapping) {
+        const pieces = wrappedLines(line, width);
+        for (let j = 0; j < pieces.length; j++) {
+          keys.push("l" + String(i) + ":" + String(j));
+          rows.push(pieces[j]);
+          owners.push(i);
+        }
+      } else {
+        keys.push("l" + String(i));
+        rows.push(line);
+        owners.push(i);
+      }
+    }
+    this.keys = keys;
+    this.rows = rows;
+    this.owners = owners;
+    this.list.keys = keys;
+    this.list.items = rows;
+  }
+
+  ensureWidth(): void {
+    const width = Math.max(1, this.rect.w);
+    if (width === this.widthUsed) return;
+    this.widthUsed = width;
+    if (this.wrapping) {
+      const line = this.firstVisibleLine();
+      this.rebuild();
+      this.restoreLine(line);
+    }
+  }
+
+  // Keep the line that was at the top on screen after a reflow.
+  restoreLine(line: number): void {
+    if (this.follow) {
+      this.list.offset = this.maxOffset;
+      return;
+    }
+    const row = line >= 0 ? this.rowForLine(line) : 0;
+    if (row >= 0) this.list.offset = Math.min(row, this.maxOffset);
+    else this.list.offset = Math.min(this.start, this.maxOffset);
+  }
+
+  afterLines(): void {
+    if (this.follow) this.list.offset = this.maxOffset;
+    else this.list.offset = Math.min(this.start, this.maxOffset);
+  }
+
+  setLines(lines: string[]): void {
+    if (sameLines(this.source, lines)) return;
+    this.source = lines.slice();
+    this.recomputeMatches();
+    this.rebuild();
+    this.afterLines();
+  }
+
+  // ---- follow -------------------------------------------------------------
+
+  reportFollow(next: boolean): void {
+    if (next === this.follow) return;
+    this.follow = next;
+    const cb = this.onFollowChange;
+    if (cb !== null) cb(next);
+  }
+
+  // A value from the caller: `true` also jumps to the tail.
+  setFollow(next: boolean): void {
+    if (next === this.follow) {
+      if (next) this.list.offset = this.maxOffset;
+      return;
+    }
+    this.follow = next;
+    if (next) this.list.offset = this.maxOffset;
+  }
+
+  scrollTo(offset: number, fromUser: boolean): void {
+    let next = offset;
+    if (next < 0) next = 0;
+    const max = this.maxOffset;
+    if (next > max) next = max;
+    this.list.offset = next;
+    if (fromUser) this.reportFollow(next >= max);
+  }
+
+  scrollBy(delta: number): void {
+    this.scrollTo(this.start + delta, true);
+  }
+
+  toBottom(): void {
+    this.reportFollow(true);
+    this.list.offset = this.maxOffset;
+  }
+
+  // ---- wrap ---------------------------------------------------------------
+
+  setWrapped(next: boolean): void {
+    if (next === this.wrapping) return;
+    const line = this.firstVisibleLine();
+    this.wrapping = next;
+    this.widthUsed = -1;
+    this.rebuild();
+    this.restoreLine(line);
+  }
+
+  toggleWrap(): void {
+    this.setWrapped(!this.wrapping);
+  }
+
+  // ---- search -------------------------------------------------------------
+
+  recomputeMatches(): void {
+    const found: number[] = [];
+    const mask: boolean[] = [];
+    const needle = this.query.toLowerCase();
+    for (let i = 0; i < this.source.length; i++) {
+      const hit = needle !== "" && this.source[i].toLowerCase().includes(needle);
+      mask.push(hit);
+      if (hit) found.push(i);
+    }
+    this.matches = found;
+    this.matched = mask;
+  }
+
+  firstVisibleLine(): number {
+    if (this.owners.length === 0) return -1;
+    const at = this.start;
+    if (at < 0 || at >= this.owners.length) return -1;
+    return this.owners[at];
+  }
+
+  firstMatchIndex(): number {
+    const line = this.firstVisibleLine();
+    if (line < 0) return this.matches.length > 0 ? 0 : -1;
+    for (let i = 0; i < this.matches.length; i++) {
+      if (this.matches[i] >= line) return i;
+    }
+    return 0;
+  }
+
+  setQuery(query: string): void {
+    if (query === this.query) return;
+    this.query = query;
+    this.recomputeMatches();
+    if (this.matches.length === 0) {
+      this.matchAt = -1;
+      this.reportMatch();
+      return;
+    }
+    this.matchAt = this.firstMatchIndex();
+    this.jumpToMatch();
+  }
+
+  reportMatch(): void {
+    const cb = this.onMatchChange;
+    if (cb !== null) cb(this.matchAt, this.matches.length);
+  }
+
+  rowForLine(line: number): number {
+    for (let i = 0; i < this.owners.length; i++) {
+      if (this.owners[i] === line) return i;
+    }
+    return -1;
+  }
+
+  jumpToMatch(): void {
+    if (this.matchAt < 0 || this.matchAt >= this.matches.length) return;
+    const row = this.rowForLine(this.matches[this.matchAt]);
+    if (row < 0) return;
+    let top = row - Math.floor(this.pageRows / 2);
+    if (top < 0) top = 0;
+    const max = this.maxOffset;
+    if (top > max) top = max;
+    this.list.offset = top;
+    // A match on the last page is at the tail; anything else leaves the tail.
+    this.reportFollow(top >= max);
+    this.reportMatch();
+  }
+
+  nextMatch(delta: number): void {
+    const count = this.matches.length;
+    if (count === 0) return;
+    if (this.matchAt < 0) this.matchAt = 0;
+    else this.matchAt = (this.matchAt + delta + count) % count;
+    this.jumpToMatch();
+  }
+
+  // ---- window report ------------------------------------------------------
+
+  reportWindow(): void {
+    const start = this.start;
+    const count = Math.min(this.pageRows, Math.max(0, this.rows.length - start));
+    if (start === this.lastStart && count === this.lastCount) return;
+    this.lastStart = start;
+    this.lastCount = count;
+    const cb = this.onWindow;
+    if (cb !== null) cb(start, count);
+  }
+
+  // ---- the widget ---------------------------------------------------------
+
+  measure(maxW: number, maxH: number): number[] {
+    return [Math.min(maxW, 60), Math.min(maxH, Math.max(1, this.rows.length))];
+  }
+
+  arrange(): void {
+    this.ensureWidth();
+    this.list.layout(new Rect(this.rect.x, this.rect.y, Math.max(0, this.rect.w), Math.max(0, this.rect.h)));
+    this.list.offset = this.start;
+    this.reportWindow();
+  }
+
+  render(buf: Buffer): void {
+    if (this.rect.empty) return;
+    this.ensureWidth();
+    const page = this.pageRows;
+    const total = this.rows.length;
+    const start = this.start;
+    const bar = total > page;
+    const width = bar ? this.rect.w - 1 : this.rect.w;
+    const limit = Math.min(page, total - start);
+    for (let row = 0; row < limit; row++) {
+      const index = start + row;
+      const owner = index < this.owners.length ? this.owners[index] : -1;
+      const isMatch = owner >= 0 && owner < this.matched.length && this.matched[owner];
+      const base = isMatch ? this.theme.warning : this.theme.text;
+      drawHighlighted(
+        buf,
+        this.rect.x,
+        this.rect.y + row,
+        this.rows[index],
+        width,
+        this.query,
+        base,
+        this.theme.selection
+      );
+    }
+    if (bar) drawScrollbar(buf, this.rect.right - 1, this.rect.y, page, start, total, this.theme);
+    this.reportWindow();
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") {
+        this.scrollBy(-event.wheel * 3);
+        return true;
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    const page = Math.max(1, this.pageRows - 1);
+    if (event.name === "down" || event.name === "j") {
+      this.scrollBy(1);
+      return true;
+    }
+    if (event.name === "up" || event.name === "k") {
+      this.scrollBy(-1);
+      return true;
+    }
+    if (event.name === "pagedown" || event.name === "space") {
+      this.scrollBy(page);
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.scrollBy(-page);
+      return true;
+    }
+    if (event.name === "home") {
+      this.reportFollow(false);
+      this.scrollTo(0, false);
+      return true;
+    }
+    if (event.name === "end") {
+      this.toBottom();
+      return true;
+    }
+    if (event.name === "f") {
+      if (this.follow) this.reportFollow(false);
+      else this.toBottom();
+      return true;
+    }
+    if (event.name === "w") {
+      this.toggleWrap();
+      return true;
+    }
+    if (event.name === "n") {
+      if (event.shift) this.nextMatch(-1);
+      else this.nextMatch(1);
+      return true;
+    }
+    return false;
+  }
+}
