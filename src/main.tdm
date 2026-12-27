@@ -93,6 +93,8 @@ export { NotificationStack, Activity } from "./transient.tdm";
 export { InputField } from "./inputfield.tdm";
 export { Table } from "./table.tdm";
 export { Tabs } from "./tabs.tdm";
+export { SplitPaneView } from "./splitpane.tdm";
+export { TabsView } from "./tabview.tdm";
 export { Spinner, ProgressBar } from "./progress.tdm";
 export { LogPane, LogLine } from "./logpane.tdm";
 export { Scroll, drawScrollbar } from "./scroll.tdm";
@@ -119,6 +121,7 @@ export {
   DataTable,
   Grid,
   TabStrip,
+  SplitPane,
   Progress,
   Loader,
   Log,
