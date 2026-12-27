@@ -1,0 +1,168 @@
+// Elements: a description of what a frame should be, as plain data.
+//
+// There is no JSX in Tandem, so an element is a function call with an object
+// literal for its props and an array (or a single element) for its children.
+// Nothing here draws, lays out or remembers anything: the runtime compares one
+// tree of these descriptions with the next and updates the widgets that own
+// the pixels.
+
+import { Style, ATTR_BOLD, ATTR_DIM, ATTR_ITALIC, ATTR_UNDERLINE, ATTR_REVERSE, ATTR_STRIKE } from "./color.tdm";
+
+export class Element {
+  tag: string = "";
+  body: fn | null = null;
+  props: any = {};
+  children: Element[] = [];
+  key: string = "";
+
+  constructor(tag: string, props: any = {}, children: Element[] = [], body: fn | null = null) {
+    this.tag = tag;
+    this.props = props ?? {};
+    this.children = children;
+    this.body = body;
+    const k = this.props.key;
+    this.key = k === undefined || k === null ? "" : String(k);
+  }
+}
+
+// Children may be one element, an array of them, arrays nested in arrays, or
+// null/false gaps from a conditional. Everything that is not an element is
+// dropped, so `cond ? Label(...) : null` can sit in a children array.
+export fn normalizeChildren(raw: any): Element[] {
+  const out: Element[] = [];
+  collectChildren(raw, out);
+  return out;
+}
+
+fn collectChildren(raw: any, out: Element[]): void {
+  if (raw === null || raw === undefined) return;
+  if (raw is Element) {
+    out.push(raw as Element);
+    return;
+  }
+  if (Array.isArray(raw)) {
+    for (const item of raw as any[]) collectChildren(item, out);
+  }
+}
+
+fn make(tag: string, props: any, children: any): Element {
+  return new Element(tag, props ?? {}, normalizeChildren(children), null);
+}
+
+// A style from the colour and attribute props, on top of a fallback (usually
+// the theme's role for the widget).
+export fn styleFrom(p: any, fallback: Style): Style {
+  let fg = fallback.fg;
+  let bg = fallback.bg;
+  let attrs = fallback.attrs;
+  if (p.fg !== undefined) fg = p.fg as number;
+  if (p.bg !== undefined) bg = p.bg as number;
+  if (p.bold === true) attrs = attrs | ATTR_BOLD;
+  if (p.dim === true) attrs = attrs | ATTR_DIM;
+  if (p.italic === true) attrs = attrs | ATTR_ITALIC;
+  if (p.underline === true) attrs = attrs | ATTR_UNDERLINE;
+  if (p.reverse === true) attrs = attrs | ATTR_REVERSE;
+  if (p.strike === true) attrs = attrs | ATTR_STRIKE;
+  return new Style(fg, bg, attrs);
+}
+
+// ---- layout and drawing primitives --------------------------------------
+
+// A framed box. `border` defaults to true, `padding` is cells on every side,
+// `gap` is the spacing between children, and `grow`/`size` size it in its
+// parent.
+export fn Box(props?: any, children?: any): Element {
+  return make("box", props, children);
+}
+
+// A horizontal row of children.
+export fn Row(props?: any, children?: any): Element {
+  return make("row", props, children);
+}
+
+// A vertical column of children.
+export fn Column(props?: any, children?: any): Element {
+  return make("column", props, children);
+}
+
+// A run of text. `wrap` defaults to true; `align` is `Align.Start/Center/End`.
+export fn Label(props?: any): Element {
+  return make("label", props, null);
+}
+
+// A horizontal rule, optionally with `label` in it.
+export fn Rule(props?: any): Element {
+  return make("rule", props, null);
+}
+
+// Empty space that a layout can size.
+export fn Gap(props?: any): Element {
+  return make("gap", props, null);
+}
+
+// ---- interactive widgets ------------------------------------------------
+
+// A focusable button: return or space activates it, and a click does too.
+export fn Button(props?: any): Element {
+  return make("button", props, null);
+}
+
+// A single-line field. `value` is controlled through `onChange`; `onSubmit`
+// fires on return.
+export fn TextField(props?: any): Element {
+  return make("input", props, null);
+}
+
+// A multi-line editor with soft wrap.
+export fn Editor(props?: any): Element {
+  return make("editor", props, null);
+}
+
+// A selectable list. `selected` is the index, `onSelect` reports moves,
+// `onActivate` reports return or a click on the selected row.
+export fn List(props?: any): Element {
+  return make("list", props, null);
+}
+
+// A table: `columns`, `rows`, optional `widths`, selection and sort hooks.
+export fn Grid(props?: any): Element {
+  return make("grid", props, null);
+}
+
+// A row of tabs.
+export fn TabStrip(props?: any): Element {
+  return make("tabs", props, null);
+}
+
+// A progress bar, `value` clamped to 0..1.
+export fn Progress(props?: any): Element {
+  return make("progress", props, null);
+}
+
+// A spinner frame. Pass `frame` (a number state the caller advances) to move
+// it; a Loader component can drive it from a timer when it should animate.
+export fn Loader(props?: any): Element {
+  return make("spinner", props, null);
+}
+
+// A scrolling log: `lines` is a string array, `limit` bounds what is kept.
+export fn Log(props?: any): Element {
+  return make("log", props, null);
+}
+
+// A viewport around one scrolling child (a List, Grid, Editor or Log). Give it
+// `offset`/`onScroll` to control the viewport, or let it own its offset.
+export fn ScrollView(props?: any, children?: any): Element {
+  return make("scroll", props, children);
+}
+
+// A dialog on the app's modal stack. `open` controls it; `onClose` sees an
+// escape close.
+export fn Dialog(props?: any, children?: any): Element {
+  return make("dialog", props, children);
+}
+
+// The escape hatch: put a low-level Widget in a declarative tree.
+export fn Use(props?: any): Element {
+  return make("use", props, null);
+}
