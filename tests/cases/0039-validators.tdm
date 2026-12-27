@@ -1,0 +1,25 @@
+// Validator helpers answer an error message or "" and all() returns the first.
+
+import { required, minLength, email, all } from "../../src/main.tdm";
+
+const req = required();
+assert(req("", {}) !== "", "required refuses empty");
+assert(req("   ", {}) !== "", "required refuses whitespace");
+assert(req("ada", {}) === "", "required accepts a value");
+
+const short = minLength(3);
+assert(short("ab", {}) !== "", "minLength refuses a short value");
+assert(short("abc", {}) === "", "minLength accepts the boundary");
+
+const addr = email();
+assert(addr("ada@example.com", {}) === "", "email accepts an address");
+assert(addr("ada@example", {}) !== "", "email refuses a missing dot");
+assert(addr("ada example.com", {}) !== "", "email refuses a space");
+assert(addr("@example.com", {}) !== "", "email refuses a missing local part");
+
+const both = all([required("need a value"), minLength(3, "too short")]);
+assert(both("", {}) === "need a value", "all returns the first error");
+assert(both("ab", {}) === "too short", "all continues to the next error");
+assert(both("abc", {}) === "", "all accepts when every check passes");
+
+println("0039-validators ok");
