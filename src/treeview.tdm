@@ -1,0 +1,341 @@
+// A tree: expandable nodes over the pager's windowed rows.
+//
+// The roots arrive as items `{ key, label, hasChildren }` (a `TreeItem` is the
+// same three fields). A node marked `hasChildren` shows `▸` while closed and
+// `▾` while open; a leaf shows two spaces. Depth is drawn as an indent guide,
+// two cells (`│ `) per level, with the label after the marker. Selected rows
+// carry the selection style across the whole width and the scrollbar and
+// window follow the selection.
+//
+// Children are loaded lazily: nothing is asked for a node until it is expanded
+// for the first time, when `loadChildren(key)` returns the child items (an
+// array, possibly empty). The answer is cached by key, so collapsing and
+// reopening a node does not call the loader again.
+//
+// Keys: Up/Down (and k/j), PageUp/PageDown, Home/End move the selection;
+// Right/l expands a closed node and on an open one steps into its first child;
+// Left/h collapses an open node and on a closed or leaf row jumps to the parent
+// row; Return and space toggle the selected node. A click selects the row and a
+// click on the marker toggles it. `onSelect(key)`, `onToggle(key, open)` and
+// `onWindow(start, count)` report changes.
+
+import { Buffer } from "./buffer.tdm";
+import { Style } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { LogViewWidget } from "./logview.tdm";
+import { clip, textWidth } from "./width.tdm";
+
+export class TreeItem {
+  key: string = "";
+  label: string = "";
+  hasChildren: boolean = false;
+
+  constructor(key: string, label: string, hasChildren: boolean = false) {
+    this.key = key;
+    this.label = label;
+    this.hasChildren = hasChildren;
+  }
+}
+
+fn itemFrom(raw: any): TreeItem {
+  const key = raw.key !== undefined && raw.key !== null ? String(raw.key) : "";
+  const label = raw.label !== undefined && raw.label !== null ? String(raw.label) : key;
+  const has = raw.hasChildren === true;
+  return new TreeItem(key, label, has);
+}
+
+fn sameItems(a: TreeItem[], b: TreeItem[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].key !== b[i].key || a[i].label !== b[i].label || a[i].hasChildren !== b[i].hasChildren) return false;
+  }
+  return true;
+}
+
+export class TreeViewWidget extends LogViewWidget {
+  roots: TreeItem[] = [];
+  childParents: string[] = [];
+  childLists: TreeItem[][] = [];
+  expandedKeys: string[] = [];
+  selectedKey: string = "";
+  loadChildren: fn | null = null;
+  onSelect: ((key: string) => void) | null = null;
+  onToggle: ((key: string, open: boolean) => void) | null = null;
+  rowKeys: string[] = [];
+  rowDepths: number[] = [];
+  rowHas: boolean[] = [];
+  rowOpen: boolean[] = [];
+
+  constructor() {
+    super();
+    this.follow = false;
+  }
+
+  isExpanded(key: string): boolean {
+    for (const open of this.expandedKeys) {
+      if (open === key) return true;
+    }
+    return false;
+  }
+
+  currentIndex(): number {
+    for (let i = 0; i < this.rowKeys.length; i++) {
+      if (this.rowKeys[i] === this.selectedKey) return i;
+    }
+    return -1;
+  }
+
+  // The cached children of a key, loading them on first use.
+  childrenFor(key: string): TreeItem[] {
+    for (let i = 0; i < this.childParents.length; i++) {
+      if (this.childParents[i] === key) return this.childLists[i];
+    }
+    const loaded: TreeItem[] = [];
+    const loader = this.loadChildren;
+    if (loader !== null) {
+      const raw: any = loader(key);
+      if (raw !== null && raw !== undefined && Array.isArray(raw)) {
+        for (const item of raw as any[]) loaded.push(itemFrom(item));
+      }
+    }
+    this.childParents.push(key);
+    this.childLists.push(loaded);
+    return loaded;
+  }
+
+  setNodes(nodes: any[]): void {
+    const items: TreeItem[] = [];
+    for (const node of nodes) items.push(itemFrom(node));
+    if (sameItems(this.roots, items)) return;
+    this.roots = items;
+    this.build();
+  }
+
+  setExpanded(keys: any[]): void {
+    const next: string[] = [];
+    for (const key of keys) {
+      const text = String(key);
+      let seen = false;
+      for (const old of next) {
+        if (old === text) seen = true;
+      }
+      if (!seen) next.push(text);
+    }
+    let same = next.length === this.expandedKeys.length;
+    if (same) {
+      for (let i = 0; i < next.length; i++) {
+        if (next[i] !== this.expandedKeys[i]) same = false;
+      }
+    }
+    if (same) return;
+    this.expandedKeys = next;
+    this.build();
+  }
+
+  setSelected(key: string): void {
+    if (key === this.selectedKey) return;
+    this.selectedKey = key;
+    this.reveal();
+  }
+
+  build(): void {
+    const rows: string[] = [];
+    const keys: string[] = [];
+    const depths: number[] = [];
+    const has: boolean[] = [];
+    const open: boolean[] = [];
+    this.flatten(this.roots, 0, rows, keys, depths, has, open);
+    this.rows = rows;
+    this.rowKeys = keys;
+    this.rowDepths = depths;
+    this.rowHas = has;
+    this.rowOpen = open;
+    const owners: number[] = [];
+    const viewKeys: string[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      owners.push(i);
+      viewKeys.push("t" + String(i));
+    }
+    this.owners = owners;
+    this.keys = viewKeys;
+    this.list.keys = viewKeys;
+    this.list.items = rows;
+    let found = this.selectedKey !== "";
+    for (const key of keys) {
+      if (key === this.selectedKey) found = true;
+    }
+    if (!found && keys.length > 0) this.selectedKey = keys[0];
+    this.reveal();
+  }
+
+  flatten(items: TreeItem[], depth: number, rows: string[], keys: string[], depths: number[], has: boolean[], open: boolean[]): void {
+    for (const item of items) {
+      const expanded = item.hasChildren && this.isExpanded(item.key);
+      let prefix = "";
+      for (let i = 0; i < depth; i++) prefix += "│ ";
+      let glyph = "  ";
+      if (item.hasChildren) glyph = expanded ? "▾ " : "▸ ";
+      rows.push(prefix + glyph + item.label);
+      keys.push(item.key);
+      depths.push(depth);
+      has.push(item.hasChildren);
+      open.push(expanded);
+      if (expanded) {
+        const children = this.childrenFor(item.key);
+        this.flatten(children, depth + 1, rows, keys, depths, has, open);
+      }
+    }
+  }
+
+  reveal(): void {
+    const index = this.currentIndex();
+    if (index < 0) return;
+    const page = this.pageRows;
+    const start = this.start;
+    if (index < start) this.list.offset = index;
+    else if (index >= start + page) this.list.offset = index - page + 1;
+  }
+
+  reportSelect(): void {
+    const cb = this.onSelect;
+    if (cb !== null) cb(this.selectedKey);
+  }
+
+  selectIndex(index: number, notify: boolean): void {
+    if (this.rowKeys.length === 0) return;
+    let next = index;
+    if (next < 0) next = 0;
+    if (next > this.rowKeys.length - 1) next = this.rowKeys.length - 1;
+    this.selectedKey = this.rowKeys[next];
+    this.reveal();
+    if (notify) this.reportSelect();
+  }
+
+  setExpandedKey(key: string, next: boolean): void {
+    const was = this.isExpanded(key);
+    if (was === next) return;
+    const kept: string[] = [];
+    for (const open of this.expandedKeys) {
+      if (open !== key) kept.push(open);
+    }
+    if (next) kept.push(key);
+    this.expandedKeys = kept;
+    this.build();
+    const cb = this.onToggle;
+    if (cb !== null) cb(key, next);
+  }
+
+  toggleSelected(): void {
+    const index = this.currentIndex();
+    if (index < 0 || !this.rowHas[index]) return;
+    const key = this.rowKeys[index];
+    this.setExpandedKey(key, !this.isExpanded(key));
+  }
+
+  rowStyle(index: number, matched: boolean): Style {
+    if (index < this.rowKeys.length && this.rowKeys[index] === this.selectedKey) return this.theme.selection;
+    return this.theme.text;
+  }
+
+  drawRow(buf: Buffer, x: number, y: number, index: number, width: number, matched: boolean): void {
+    if (width <= 0 || index < 0 || index >= this.rows.length) return;
+    const text = this.rows[index];
+    if (index < this.rowKeys.length && this.rowKeys[index] === this.selectedKey) {
+      const style = this.theme.selection;
+      buf.setPadded(x, y, clip(text, width), width, style);
+      return;
+    }
+    const depth = index < this.rowDepths.length ? this.rowDepths[index] : 0;
+    const guideWidth = depth * 2;
+    let col = 0;
+    if (guideWidth > 0 && col < width) {
+      const guides = clip(text.slice(0, guideWidth), width - col);
+      buf.set(x + col, y, guides, this.theme.border.fg, this.theme.border.bg, this.theme.border.attrs);
+      col += textWidth(guides);
+    }
+    const glyph = clip(text.slice(guideWidth, guideWidth + 2), width - col);
+    if (glyph !== "" && col < width) {
+      const accent = index < this.rowHas.length && this.rowHas[index] ? this.theme.accent : this.theme.dim;
+      buf.set(x + col, y, glyph, accent.fg, accent.bg, accent.attrs);
+      col += textWidth(glyph);
+    }
+    const label = text.slice(guideWidth + 2);
+    if (label !== "" && col < width) {
+      buf.set(x + col, y, clip(label, width - col), this.theme.text.fg, this.theme.text.bg, this.theme.text.attrs);
+    }
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Mouse) {
+      if (!this.rect.contains(event.x, event.y)) return false;
+      if (event.action === "wheel") return super.handle(event);
+      if (event.action === "press") {
+        const index = this.start + (event.y - this.rect.y);
+        if (index >= 0 && index < this.rowKeys.length) {
+          this.selectIndex(index, true);
+          const depth = index < this.rowDepths.length ? this.rowDepths[index] : 0;
+          const glyphStart = this.rect.x + depth * 2;
+          if (index < this.rowHas.length && this.rowHas[index] && event.x < glyphStart + 2) {
+            this.setExpandedKey(this.rowKeys[index], !this.isExpanded(this.rowKeys[index]));
+          }
+        }
+        return true;
+      }
+      return true;
+    }
+    if (event.kind !== EventKind.Key) return false;
+    const current = this.currentIndex();
+    const page = Math.max(1, this.pageRows - 1);
+    if (event.name === "down" || event.name === "j") {
+      this.selectIndex(current < 0 ? 0 : current + 1, true);
+      return true;
+    }
+    if (event.name === "up" || event.name === "k") {
+      this.selectIndex(current < 0 ? 0 : current - 1, true);
+      return true;
+    }
+    if (event.name === "pagedown") {
+      this.selectIndex(current < 0 ? 0 : current + page, true);
+      return true;
+    }
+    if (event.name === "pageup") {
+      this.selectIndex(current < 0 ? 0 : current - page, true);
+      return true;
+    }
+    if (event.name === "home") {
+      this.selectIndex(0, true);
+      return true;
+    }
+    if (event.name === "end") {
+      this.selectIndex(this.rowKeys.length - 1, true);
+      return true;
+    }
+    if (event.name === "right" || event.name === "l") {
+      if (current < 0) return true;
+      const key = this.rowKeys[current];
+      if (this.rowHas[current] && !this.isExpanded(key)) {
+        this.setExpandedKey(key, true);
+      } else if (current + 1 < this.rowKeys.length && this.rowDepths[current + 1] > this.rowDepths[current]) {
+        this.selectIndex(current + 1, true);
+      }
+      return true;
+    }
+    if (event.name === "left" || event.name === "h") {
+      if (current < 0) return true;
+      const key = this.rowKeys[current];
+      if (this.rowHas[current] && this.isExpanded(key)) {
+        this.setExpandedKey(key, false);
+        return true;
+      }
+      let up = current - 1;
+      while (up >= 0 && this.rowDepths[up] >= this.rowDepths[current]) up--;
+      if (up >= 0) this.selectIndex(up, true);
+      return true;
+    }
+    if (event.name === "return" || event.name === "space") {
+      this.toggleSelected();
+      return true;
+    }
+    return super.handle(event);
+  }
+}
