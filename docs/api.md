@@ -42,7 +42,7 @@ it gets its own hook frame.
 | focus props | `focusKey` names a focusable element; `focusable: true/false` opts any element in or out; `onActivate` runs on Enter for a non-widget focusable. Tab and Shift-Tab cycle in tree order, Enter activates, a click focuses the deepest focusable, and a focus ring is drawn in `theme.borderFocused`. `createApp(App, { focusRing: false })` turns the ring off. |
 | `focusByKey(app, key)` | Move the focus to the focusable named by `focusKey`; `false` when no such focusable exists. |
 | `focusedKeyOf(app)` | The current focus key, or `""` when nothing is focused. |
-| `useKeymap(commands)` | Register `{ id, label, chord?, description?, run }` commands for the calling component; unregister on unmount or change. |
+| `useKeymap(commands)` | Register `{ id, label, chord?, description?, context?, run }` commands for the calling component; unregister on unmount or change. `context` groups the command in the help overlay (`general` when omitted). |
 | `registerCommand(app, command)` | Register or replace a command; returns its id. |
 | `unregisterCommand(app, id)` | Remove one command. |
 | `commandsOf(app)` | Snapshot of the current command list. |
@@ -50,6 +50,7 @@ it gets its own hook frame.
 | `normalizeChord(chord)`, `chordOf(event)` | Canonical chord string from text or a key event. |
 | `CommandPalette` | Component `({ open, onClose, title?, placeholder?, width?, height?, size? })`: dialog with a `TextInput` query and windowed `KeyedList` over the registered commands; filters as you type, Enter runs, Escape closes. |
 | `ChordHints` | Component `({ commands?, separator?, dim? })`: footer line of `chord label` hints. |
+| `HelpOverlay` | Modal panel of the registered key bindings grouped by `context`: chord column padded to the widest chord, then label and description. `open`, `hotkey` (default `?`), `title` (`Keys`), `width` (56), `height` (14), `commands` override, `onOpen()`, `onClose()`. Up/Down (j/k), PageUp/PageDown, space, Home/End and the wheel scroll through the pager's windowing; Escape closes; every key is swallowed while open. |
 | `useForm({ initial, validate? })` | Returns a `FormState` controller for form values, errors, touched state and dirty tracking. |
 | `Form({ form, onSubmit?, onExit?, submitLabel?, submitFocusKey? }, children)` | Wraps fields with a submit button; validates all before calling `onSubmit(values)`; Escape guards exit when dirty. |
 | `FormField({ form, name, label?, focusKey?, placeholder? })` | Labelled `TextInput` bound to a form field with its error shown inline. |

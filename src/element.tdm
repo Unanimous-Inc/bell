@@ -264,6 +264,17 @@ export fn TreeView(props?: any): Element {
   return make("treeview", props, null);
 }
 
+// The key-binding help overlay: a modal panel listing the app's registered
+// chords grouped by their `context`, with the chord column padded to the
+// widest chord and the label (and description) in a column after it. Opens on
+// `hotkey` (default `?`) or when `open` is true, closes on Escape, scrolls
+// through the pager's windowing and swallows the keys it consumes.
+// `onOpen()` and `onClose()` report the changes; `commands` overrides the
+// registry, and `title` (default `Keys`), `width` and `height` size the panel.
+export fn HelpOverlay(props?: any): Element {
+  return make("helpoverlay", props, null);
+}
+
 // A dialog on the app's modal stack. `open` controls it; `onClose` sees an
 // escape close.
 export fn Dialog(props?: any, children?: any): Element {

@@ -33,6 +33,7 @@ import { DiffViewWidget } from "./diffview.tdm";
 import { MarkdownViewWidget } from "./markdownview.tdm";
 import { TreeViewWidget } from "./treeview.tdm";
 import { ComboBoxWidget } from "./combobox.tdm";
+import { HelpOverlayWidget, hotkeyMatches } from "./helpoverlay.tdm";
 import { ProgressBar, Spinner } from "./progress.tdm";
 import { LogPane, LogLine } from "./logpane.tdm";
 import { Scroll } from "./scroll.tdm";
@@ -64,6 +65,7 @@ class Node {
   widget: Widget | null = null;
   stack: Stack | null = null;
   modal: Modal | null = null;
+  overlay: HelpOverlayWidget | null = null;
   open: boolean = false;
   hooks: HookCell[] = [];
   dirty: boolean = false;
@@ -392,7 +394,9 @@ class Runtime {
         cleanup();
       }
     }
-    if (node.tag === "dialog" && node.modal !== null) this.removeModal(node.modal);
+    if ((node.tag === "dialog" || node.tag === "helpoverlay") && node.modal !== null) {
+      this.removeModal(node.modal);
+    }
     for (const child of node.children) this.unmount(child);
   }
 
@@ -500,6 +504,15 @@ class Runtime {
     }
     if (tag === "scroll") {
       node.widget = new Scroll();
+      return;
+    }
+    if (tag === "helpoverlay") {
+      const view = new HelpOverlayWidget();
+      node.overlay = view;
+      const modal = new Modal();
+      modal.body = view;
+      node.modal = modal;
+      node.widget = null;
       return;
     }
     if (tag === "dialog") {
@@ -910,6 +923,41 @@ class Runtime {
       }
       return;
     }
+    if (tag === "helpoverlay") {
+      const modal = node.modal as Modal;
+      const view = node.overlay as HelpOverlayWidget;
+      modal.theme = theme;
+      view.theme = theme;
+      modal.title = str(p.title, "Keys");
+      modal.wantedWidth = p.width !== undefined ? intOf(p.width, 56) : 56;
+      modal.wantedHeight = p.height !== undefined ? intOf(p.height, 14) : 14;
+      modal.closeOnEscape = true;
+      const commands = p.commands !== undefined && p.commands !== null
+        ? p.commands as any[]
+        : this.commands.list();
+      view.setCommands(commands);
+      modal.onClose = (): void => {
+        this.closeDialog(node);
+        const cb = node.props.onClose;
+        if (cb !== undefined && cb !== null) (cb as fn)();
+      };
+      if (p.open !== undefined) {
+        if (p.open === true) {
+          if (!node.open) {
+            node.open = true;
+            this.app.openModal(modal);
+          } else if (!this.hasModal(modal)) {
+            this.app.openModal(modal);
+          }
+        } else if (node.open) {
+          node.open = false;
+          this.removeModal(modal);
+        }
+      } else if (node.open && !this.hasModal(modal)) {
+        node.open = false;
+      }
+      return;
+    }
     if (tag === "use") {
       if (p.widget !== undefined && p.widget !== null) node.widget = p.widget as Widget;
       return;
@@ -961,6 +1009,28 @@ class Runtime {
     }
   }
 
+  private findClosedHelp(node: Node, event: Event): Node | null {
+    if (!node.alive) return null;
+    if (node.tag === "helpoverlay" && !node.open && node.modal !== null) {
+      const raw = node.props.hotkey;
+      const hotkey = raw !== undefined && raw !== null ? String(raw) : "?";
+      if (hotkeyMatches(event, hotkey)) return node;
+    }
+    for (const child of node.children) {
+      const found = this.findClosedHelp(child, event);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+
+  private openHelpNode(node: Node): void {
+    const modal = node.modal as Modal;
+    node.open = true;
+    this.app.openModal(modal);
+    const cb = node.props.onOpen;
+    if (cb !== undefined && cb !== null) (cb as fn)();
+  }
+
   private hasModal(modal: Modal): boolean {
     for (const open of this.app.modals) {
       if (open === modal) return true;
@@ -1008,6 +1078,13 @@ class Runtime {
   // ---- events ---------------------------------------------------------
 
   handleEvent(event: Event): boolean {
+    if ((event.kind === EventKind.Key || event.kind === EventKind.Text) && !event.release) {
+      const help = this.findClosedHelp(this.rootNode, event);
+      if (help !== null) {
+        this.openHelpNode(help);
+        return true;
+      }
+    }
     if (event.kind === EventKind.Key) {
       if (event.name === "tab" && !event.ctrl && !event.alt) {
         this.moveFocus(event.shift ? -1 : 1);
