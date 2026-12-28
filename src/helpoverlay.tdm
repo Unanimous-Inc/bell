@@ -1,0 +1,193 @@
+// A help overlay: the app's registered key bindings in a modal panel.
+//
+// The bindings are grouped by their context (the `context` field of a
+// registered command, `general` when it is absent), in the order the contexts
+// first appear. Each group draws a heading in the accent style, then one row
+// per binding: the chord in a left column padded to the widest chord, then the
+// label and — after an em dash — the description in the dim style. Commands
+// with no chord are not key bindings and are left out, and an overlay with no
+// bindings at all says `no key bindings`.
+//
+// The rows scroll through the pager's windowing: Up/Down (and k/j), PageUp and
+// PageDown, space, Home/End and the wheel move the window and the scrollbar is
+// drawn on the right edge. The overlay is a modal, so every key it does not
+// use is swallowed rather than reaching the app behind it; Escape closes it
+// through the modal's onClose. `hotkeyMatches` is the check the runtime uses
+// so a single key like `?` opens the overlay from anywhere.
+
+import { Buffer } from "./buffer.tdm";
+import { ATTR_BOLD } from "./color.tdm";
+import { Event, EventKind } from "./input.tdm";
+import { normalizeChord, chordOf } from "./keymap.tdm";
+import { LogViewWidget } from "./logview.tdm";
+import { clip, textWidth } from "./width.tdm";
+
+// Does a key event press the hotkey? A hotkey with a `+` is a full chord in the
+// registry's notation; a bare key like `?` or `f1` matches that key alone, with
+// no ctrl or alt, whatever the shift state.
+export fn hotkeyMatches(event: Event, hotkey: string): boolean {
+  const raw = hotkey.trim().toLowerCase();
+  if (raw === "") return false;
+  if (raw.includes("+")) {
+    if (event.kind !== EventKind.Key || event.release) return false;
+    return chordOf(event) === normalizeChord(raw);
+  }
+  // A typed `?` arrives as text, and a key event names it as `?` too.
+  if (event.kind === EventKind.Text) return event.text.toLowerCase() === raw;
+  if (event.kind !== EventKind.Key || event.release) return false;
+  if (event.ctrl || event.alt) return false;
+  return event.name.toLowerCase() === raw;
+}
+
+export class HelpOverlayWidget extends LogViewWidget {
+  rowKind: string[] = [];
+  rowChord: string[] = [];
+  rowLabel: string[] = [];
+  rowDetail: string[] = [];
+  keyCol: number = 6;
+  signature: string = "\u0003";
+
+  constructor() {
+    super();
+    this.follow = false;
+  }
+
+  setCommands(commands: any[]): void {
+    const contexts: string[] = [];
+    const groups: any[][] = [];
+    let signature = "";
+    let keyCol = 6;
+    for (const command of commands) {
+      const rawChord = command.chord;
+      const chord = rawChord !== undefined && rawChord !== null ? String(rawChord) : "";
+      if (chord === "") continue;
+      const rawContext = command.context;
+      const context = rawContext !== undefined && rawContext !== null && String(rawContext) !== ""
+        ? String(rawContext)
+        : "general";
+      let group = -1;
+      for (let i = 0; i < contexts.length; i++) {
+        if (contexts[i] === context) group = i;
+      }
+      if (group < 0) {
+        group = contexts.length;
+        contexts.push(context);
+        groups.push([]);
+      }
+      groups[group].push(command);
+      const rawLabel = command.label;
+      const label = rawLabel !== undefined && rawLabel !== null ? String(rawLabel) : "";
+      const rawDetail = command.description;
+      const detail = rawDetail !== undefined && rawDetail !== null ? String(rawDetail) : "";
+      signature += context + "\u0001" + chord + "\u0001" + label + "\u0001" + detail + "\u0002";
+      const wide = textWidth(chord);
+      if (wide > keyCol) keyCol = wide;
+    }
+    if (signature === this.signature) return;
+    this.signature = signature;
+    this.keyCol = keyCol;
+    const rows: string[] = [];
+    const kinds: string[] = [];
+    const chords: string[] = [];
+    const labels: string[] = [];
+    const details: string[] = [];
+    const keys: string[] = [];
+    const owners: number[] = [];
+    if (contexts.length === 0) {
+      rows.push("no key bindings");
+      kinds.push("heading");
+      chords.push("");
+      labels.push("no key bindings");
+      details.push("");
+      keys.push("h0");
+      owners.push(0);
+    }
+    for (let g = 0; g < contexts.length; g++) {
+      if (g > 0) {
+        rows.push("");
+        kinds.push("blank");
+        chords.push("");
+        labels.push("");
+        details.push("");
+        keys.push("b" + String(g));
+        owners.push(rows.length - 1);
+      }
+      rows.push(contexts[g]);
+      kinds.push("heading");
+      chords.push("");
+      labels.push(contexts[g]);
+      details.push("");
+      keys.push("g" + String(g));
+      owners.push(rows.length - 1);
+      const entries = groups[g];
+      for (let i = 0; i < entries.length; i++) {
+        const command = entries[i];
+        const chord = String(command.chord ?? "");
+        const rawLabel = command.label;
+        let label = rawLabel !== undefined && rawLabel !== null ? String(rawLabel) : "";
+        if (label === "") label = command.id !== undefined && command.id !== null ? String(command.id) : "";
+        const rawDetail = command.description;
+        const detail = rawDetail !== undefined && rawDetail !== null ? String(rawDetail) : "";
+        rows.push(chord + "  " + label + (detail === "" ? "" : " — " + detail));
+        kinds.push("entry");
+        chords.push(chord);
+        labels.push(label);
+        details.push(detail);
+        keys.push("e" + String(g) + ":" + String(i));
+        owners.push(rows.length - 1);
+      }
+    }
+    this.rows = rows;
+    this.rowKind = kinds;
+    this.rowChord = chords;
+    this.rowLabel = labels;
+    this.rowDetail = details;
+    this.keys = keys;
+    this.owners = owners;
+    this.list.keys = keys;
+    this.list.items = rows;
+    this.matches = [];
+    this.matched = [];
+    this.matchAt = -1;
+    const max = Math.max(0, rows.length - this.pageRows);
+    if (this.list.offset > max) this.list.offset = max;
+  }
+
+  drawRow(buf: Buffer, x: number, y: number, index: number, width: number, matched: boolean): void {
+    if (width <= 0 || index < 0 || index >= this.rowKind.length) return;
+    const kind = this.rowKind[index];
+    if (kind === "blank") return;
+    if (kind === "heading") {
+      const heading = clip(this.rowLabel[index], width);
+      buf.set(x, y, heading, this.theme.accent.fg, this.theme.accent.bg, this.theme.accent.attrs | ATTR_BOLD);
+      return;
+    }
+    const keyCol = Math.min(this.keyCol, Math.max(1, width - 4));
+    const chord = clip(this.rowChord[index], keyCol);
+    buf.set(x, y, chord, this.theme.accent.fg, this.theme.accent.bg, this.theme.accent.attrs);
+    let col = keyCol + 2;
+    if (col >= width) return;
+    const label = clip(this.rowLabel[index], width - col);
+    buf.set(x + col, y, label, this.theme.text.fg, this.theme.text.bg, this.theme.text.attrs);
+    col += textWidth(label);
+    const detail = this.rowDetail[index];
+    if (detail === "" || col >= width) return;
+    const tail = clip(" — " + detail, width - col);
+    buf.set(x + col, y, tail, this.theme.dim.fg, this.theme.dim.bg, this.theme.dim.attrs);
+  }
+
+  handle(event: Event): boolean {
+    if (event.kind === EventKind.Key && !event.release) {
+      const name = event.name;
+      if (
+        name === "down" || name === "j" || name === "up" || name === "k" ||
+        name === "pagedown" || name === "pageup" || name === "home" ||
+        name === "end" || name === "space"
+      ) {
+        return super.handle(event);
+      }
+      return false;
+    }
+    return super.handle(event);
+  }
+}
