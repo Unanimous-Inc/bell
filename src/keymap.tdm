@@ -55,11 +55,16 @@ export class CommandRegistry {
     const label = rawLabel !== undefined && rawLabel !== null ? String(rawLabel) : id;
     const rawDescription = command.description;
     const description = rawDescription !== undefined && rawDescription !== null ? String(rawDescription) : "";
+    const rawContext = command.context;
+    const context = rawContext !== undefined && rawContext !== null && String(rawContext) !== ""
+      ? String(rawContext)
+      : "general";
     const entry: any = {
       id: id,
       label: label,
       chord: chord,
       description: description,
+      context: context,
       run: command.run,
     };
     const kept: any[] = [];
