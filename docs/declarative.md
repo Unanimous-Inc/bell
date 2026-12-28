@@ -665,8 +665,9 @@ the submit button and the focus ring follows.
 ## Keybindings and the command palette
 
 The runtime owns a per-App command registry. A command is a plain object with
-an `id`, a `label`, a `run` function, and optionally a `chord` and a
-`description`:
+an `id`, a `label`, a `run` function, and optionally a `chord`, a `description`
+and a `context` (the group the help overlay lists it under, `general` when
+absent):
 
 ```tandem
 useKeymap([
@@ -675,6 +676,7 @@ useKeymap([
     label: "Open command palette",
     chord: "ctrl+p",
     description: "search and run a command",
+    context: "General",
     run: (): void => setOpen(true),
   },
   { id: "reset", label: "Reset", chord: "ctrl+r", run: (): void => setCount(0) },
@@ -708,6 +710,40 @@ modal's `onClose`. The palette footer shows the active command's chord.
 every registered command that has a chord as `chord label`, separated by `·`
 by default. Pass `commands` to show a fixed list, or omit it to read the
 registry on each render.
+
+### The help overlay
+
+`HelpOverlay` is the modal panel that lists the registered key bindings, grouped
+by the `context` field of each command (`general` when it is absent):
+
+```tandem
+HelpOverlay({
+  title: "Keys",
+  width: 52,
+  height: 12,
+  hotkey: "?",
+  onClose: (): void => setOpen(false),
+})
+```
+
+- **Opened.** Pressing `hotkey` (default `?`, matched whether it arrives as a
+  typed character or a key event) opens the panel from anywhere — before the
+  focused field sees the key — and calls `onOpen()`. Passing `open: true` opens
+  it through the caller's state instead, and `open: false` closes it again.
+- **Grouped columns.** Each context heads its group in the accent style, in the
+  order the contexts first appear. A row draws the chord in the accent column
+  padded to the widest chord, then the label, then the description after an em
+  dash in the dim style, so every description starts in the same column.
+  Commands with no chord are not key bindings and are left out; an overlay with
+  none shows `no key bindings`. `commands` overrides the registry with a fixed
+  list.
+- **Scrolling.** The rows scroll through the pager's windowing: Up/Down (and
+  k/j), PageUp/PageDown, space, Home/End and the wheel move the window and the
+  scrollbar draws on the right edge. `title` (default `Keys`), `width` (56) and
+  `height` (14) size the panel.
+- **Swallowed keys.** The overlay is a modal: every key reaches it before the
+  app behind it, and any key it does not scroll with is swallowed rather than
+  typed into a field or run as a chord. **Escape** closes it through `onClose()`.
 
 ## Focus
 
