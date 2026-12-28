@@ -100,6 +100,7 @@ export { DiffViewWidget } from "./diffview.tdm";
 export { MarkdownViewWidget } from "./markdownview.tdm";
 export { TreeViewWidget, TreeItem } from "./treeview.tdm";
 export { ComboBoxWidget } from "./combobox.tdm";
+export { HelpOverlayWidget, hotkeyMatches } from "./helpoverlay.tdm";
 export { Spinner, ProgressBar } from "./progress.tdm";
 export { LogPane, LogLine } from "./logpane.tdm";
 export { Scroll, drawScrollbar } from "./scroll.tdm";
@@ -136,6 +137,7 @@ export {
   MarkdownView,
   TreeView,
   ComboBox,
+  HelpOverlay,
   Dialog,
   Use }
 from "./element.tdm";
