@@ -1,0 +1,99 @@
+// A help overlay over a small keymap: press ? to list every registered chord
+// grouped by context with the key and description columns lined up, scroll it
+// with the arrows and the page keys, and press Escape to close it.
+//
+//   tandem build examples/help/main.tdm -o help && ./help
+//
+// ctrl+r adds to the counter, ctrl+z takes one off, q quits. While the overlay
+// is open every key belongs to it and q does not quit.
+
+import {
+  createApp,
+  Element,
+  Box,
+  Column,
+  Label,
+  TextInput,
+  HelpOverlay,
+  useState,
+  useApp,
+  useKeymap }
+from "bell";
+
+fn App(): Element {
+  const app = useApp();
+  const [count, setCount] = useState(0);
+  const [note, setNote] = useState("");
+  useKeymap([
+    {
+      id: "help",
+      label: "Help",
+      chord: "?",
+      description: "list these key bindings",
+      context: "General",
+      run: (): void => {},
+    },
+    {
+      id: "quit",
+      label: "Quit",
+      chord: "q",
+      description: "leave the program",
+      context: "General",
+      run: (): void => { app.quit(); },
+    },
+    {
+      id: "bump",
+      label: "Add one",
+      chord: "ctrl+r",
+      description: "count one higher",
+      context: "Counter",
+      run: (): void => { setCount(count + 1); },
+    },
+    {
+      id: "drop",
+      label: "Take one",
+      chord: "ctrl+z",
+      description: "count one lower",
+      context: "Counter",
+      run: (): void => { setCount(count - 1); },
+    },
+    {
+      id: "clear",
+      label: "Clear",
+      chord: "ctrl+u",
+      description: "reset the count and the note",
+      context: "Counter",
+      run: (): void => {
+        setCount(0);
+        setNote("");
+      },
+    },
+    {
+      id: "palette",
+      label: "Open palette",
+      chord: "ctrl+p",
+      description: "search the commands",
+      context: "Commands",
+      run: (): void => {},
+    },
+  ]);
+  return Box({
+    title: "bell — help",
+    padding: 1,
+  }, [
+    Column({}, [
+      Label({ text: "count: " + String(count), size: 1 }),
+      TextInput({
+        focusKey: "note",
+        value: note,
+        placeholder: "a note…",
+        size: 1,
+        onChange: (next: string): void => { setNote(next); },
+      }),
+      Label({ text: "? opens the key bindings · ctrl+r adds · ctrl+z takes · ctrl+u clears · q quits", dim: true, size: 1 }),
+      HelpOverlay({ title: "Keys", width: 52, height: 12 }),
+    ]),
+  ]);
+}
+
+createApp(App, { mouse: true }).run();
