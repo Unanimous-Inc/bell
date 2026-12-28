@@ -1,0 +1,138 @@
+// HelpOverlay opened from a callback (`open`), with a custom hotkey, groups in
+// registration order, chord-less commands left out, the wheel scrolling the
+// window, and an empty overlay saying so.
+
+import {
+  createApp,
+  Element,
+  Column,
+  Label,
+  HelpOverlay,
+  useState,
+  useKeymap }
+from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  const [open, setOpen] = useState(false);
+  const [closes, setCloses] = useState(0);
+  const [ran, setRan] = useState(0);
+  const commands: any[] = [
+    {
+      id: "show",
+      label: "Show keys",
+      chord: "ctrl+h",
+      description: "open this overlay",
+      context: "General",
+      run: (): void => { setOpen(true); },
+    },
+    {
+      id: "save",
+      label: "Save",
+      chord: "ctrl+s",
+      description: "write the buffer",
+      context: "Files",
+      run: (): void => { setRan(ran + 1); },
+    },
+    {
+      id: "quiet",
+      label: "Quiet",
+      description: "no chord at all",
+      context: "Files",
+      run: (): void => {},
+    },
+  ];
+  for (let i = 1; i <= 6; i++) {
+    commands.push({
+      id: "file-" + String(i),
+      label: "File " + String(i),
+      chord: "alt+" + String(i),
+      description: "open file " + String(i),
+      context: "Files",
+      run: (): void => { setRan(ran + 10); },
+    });
+  }
+  useKeymap(commands);
+  return Column({}, [
+    Label({
+      text: "open=" + String(open) + " closes=" + String(closes) + " ran=" + String(ran) + ";",
+      size: 1,
+    }),
+    HelpOverlay({
+      open: open,
+      hotkey: "f1",
+      title: "Shortcuts",
+      width: 44,
+      height: 9,
+      onClose: (): void => {
+        setOpen(false);
+        setCloses(closes + 1);
+      },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(50, 14);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("open=false closes=0 ran=0;"), "the app starts closed: [" + text + "]");
+
+app.dispatch(Event.makeKey("h", true, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("open=true closes=0 ran=0;"), "the ctrl+h command opened it through state: [" + text + "]");
+assert(text.includes("Shortcuts"), "the custom title is drawn: [" + text + "]");
+assert(text.includes("General") && text.includes("Files"), "both contexts are shown: [" + text + "]");
+assert(text.includes("Show keys") && text.includes("Save"), "the bindings are listed: [" + text + "]");
+assert(text.includes("write the buffer"), "the description follows the label: [" + text + "]");
+assert(!text.includes("Quiet"), "a command with no chord is not a key binding: [" + text + "]");
+
+const lines = app.screen.text().split("\n");
+let showCol = -1;
+let saveCol = -1;
+for (const line of lines) {
+  if (line.includes("Show keys")) showCol = line.indexOf("Show keys");
+  if (line.includes("Save")) saveCol = line.indexOf("Save");
+}
+assert(showCol > 0 && showCol === saveCol, "the description column lines up across groups: " + String(showCol) + " vs " + String(saveCol));
+
+app.dispatch(Event.makeKey("s", true, false, false));
+app.paint();
+assert(app.screen.text().includes("ran=0;"), "ctrl+s is swallowed while open");
+app.dispatch(Event.makeMouse(6, 4, 0, "wheel", -1));
+app.paint();
+text = app.screen.text();
+assert(text.includes("File 3") || text.includes("File 4"), "the wheel scrolled the list: [" + text + "]");
+assert(!text.includes("General"), "the top group left the window: [" + text + "]");
+
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("open=false closes=1 ran=0;"), "Escape closed it through onClose: [" + text + "]");
+assert(!text.includes("Shortcuts"), "the panel is gone: [" + text + "]");
+
+app.dispatch(Event.makeKey("s", true, false, false));
+app.paint();
+assert(app.screen.text().includes("ran=1;"), "the command runs again after closing");
+
+app.dispatch(Event.makeKey("f1", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Shortcuts"), "the custom hotkey reopened it: [" + text + "]");
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("open=false closes=2 ran=1;"), "the second Escape reported its close: [" + text + "]");
+
+fn Empty(): Element {
+  return HelpOverlay({ open: true, title: "Empty", commands: [], width: 40, height: 7 });
+}
+
+const blank = createApp(Empty, { focusRing: false });
+blank.screen.resize(50, 12);
+blank.paint();
+text = blank.screen.text();
+assert(text.includes("Empty"), "an overlay over no commands still opens: [" + text + "]");
+assert(text.includes("no key bindings"), "it says there are no bindings: [" + text + "]");
+print("0057-help-overlay-groups ok");
