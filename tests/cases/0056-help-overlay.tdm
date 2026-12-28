@@ -1,0 +1,180 @@
+// HelpOverlay: `?` opens the panel of registered chords grouped by context,
+// the keys scroll and scroll the window, Escape closes it, and while it is
+// open the app behind sees nothing.
+
+import {
+  createApp,
+  Element,
+  Column,
+  Label,
+  TextInput,
+  HelpOverlay,
+  useState,
+  useKeymap }
+from "../../src/main.tdm";
+import { Event } from "../../src/input.tdm";
+
+fn View(): Element {
+  const [count, setCount] = useState(0);
+  const [note, setNote] = useState("");
+  const [closed, setClosed] = useState(0);
+  const commands: any[] = [
+    {
+      id: "inc",
+      label: "Increment",
+      chord: "j",
+      description: "add one",
+      context: "General",
+      run: (): void => { setCount(count + 1); },
+    },
+    {
+      id: "dec",
+      label: "Decrement",
+      chord: "k",
+      description: "take one",
+      context: "General",
+      run: (): void => { setCount(count - 1); },
+    },
+    {
+      id: "palette",
+      label: "Palette",
+      chord: "ctrl+p",
+      description: "run a command",
+      context: "General",
+      run: (): void => {},
+    },
+    {
+      id: "help",
+      label: "Help",
+      chord: "?",
+      description: "this overlay",
+      context: "General",
+      run: (): void => {},
+    },
+    {
+      id: "bump",
+      label: "Bump counter",
+      chord: "ctrl+r",
+      description: "add one to the counter",
+      context: "General",
+      run: (): void => { setCount(count + 1); },
+    },
+    {
+      id: "save",
+      label: "Save",
+      chord: "ctrl+s",
+      description: "write the buffer",
+      context: "Files",
+      run: (): void => {},
+    },
+    {
+      id: "open",
+      label: "Open",
+      chord: "ctrl+o",
+      description: "read a file",
+      context: "Files",
+      run: (): void => {},
+    },
+  ];
+  for (let i = 1; i <= 10; i++) {
+    commands.push({
+      id: "step-" + String(i),
+      label: "Action " + String(i),
+      chord: "f" + String(i),
+      description: "a motion step",
+      context: "Motion",
+      run: (): void => {},
+    });
+  }
+  useKeymap(commands);
+  return Column({}, [
+    Label({
+      text: "count=" + String(count) + " note=" + note + "; closed=" + String(closed) + ";",
+      size: 1,
+    }),
+    TextInput({
+      focusKey: "note",
+      value: note,
+      placeholder: "note",
+      size: 1,
+      onChange: (next: string): void => { setNote(next); },
+    }),
+    HelpOverlay({
+      title: "Keys",
+      width: 54,
+      height: 12,
+      onClose: (): void => { setClosed(closed + 1); },
+    }),
+  ]);
+}
+
+const app = createApp(View, { focusRing: false });
+app.screen.resize(60, 16);
+app.paint();
+let text = app.screen.text();
+assert(text.includes("count=0 note=; closed=0;"), "the app starts fresh: [" + text + "]");
+assert(!text.includes("Keys"), "the overlay starts closed: [" + text + "]");
+
+app.dispatch(Event.makeKey("?", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Keys"), "? opened the overlay: [" + text + "]");
+assert(text.includes("General"), "the first context heads its group: [" + text + "]");
+assert(text.includes("Increment") && text.includes("Palette"), "its bindings are listed: [" + text + "]");
+assert(text.includes("Files"), "the next group follows inside the window: [" + text + "]");
+assert(!text.includes("Motion"), "the far group is below the window: [" + text + "]");
+assert(text.includes("count=0 note=; closed=0;"), "nothing behind changed on open: [" + text + "]");
+
+const lines = app.screen.text().split("\n");
+let incCol = -1;
+let palCol = -1;
+for (const line of lines) {
+  if (line.includes("Increment")) incCol = line.indexOf("Increment");
+  if (line.includes("Palette")) palCol = line.indexOf("Palette");
+  if (line.includes("ctrl+p") && !line.includes("Palette")) throw "the chord and label split across rows";
+}
+assert(incCol > 0 && incCol === palCol, "the descriptions share one column: " + String(incCol) + " vs " + String(palCol));
+
+app.dispatch(Event.makeKey("r", true, false, false));
+app.paint();
+assert(app.screen.text().includes("count=0 note="), "a registered chord is swallowed while open");
+assert(app.screen.text().includes("Increment"), "the modal took the chord, not the registry");
+
+app.dispatch(Event.makeKey("j", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Increment"), "j scrolled the list by one row: [" + text + "]");
+assert(!text.includes("General"), "the first heading scrolled off: [" + text + "]");
+assert(text.includes("count=0 note="), "j scrolled the overlay and did not run its command");
+
+app.dispatch(Event.makeText("x", false, false));
+app.paint();
+assert(app.screen.text().includes("note=;"), "typed text is swallowed while open");
+
+app.dispatch(Event.makeKey("pagedown", false, false, false));
+app.paint();
+app.dispatch(Event.makeKey("pagedown", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Action 10"), "PageDown reached the last command: [" + text + "]");
+assert(!text.includes("Increment"), "the earlier commands left the window: [" + text + "]");
+
+app.dispatch(Event.makeKey("home", false, false, false));
+app.paint();
+assert(app.screen.text().includes("General"), "Home returns to the top");
+
+app.dispatch(Event.makeKey("end", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("Action 10") && !text.includes("General"), "End jumps to the bottom: [" + text + "]");
+
+app.dispatch(Event.makeKey("escape", false, false, false));
+app.paint();
+text = app.screen.text();
+assert(text.includes("closed=1;"), "Escape closed the overlay and reported it: [" + text + "]");
+assert(!text.includes("Action 10"), "the panel is gone: [" + text + "]");
+
+app.dispatch(Event.makeKey("r", true, false, false));
+app.paint();
+assert(app.screen.text().includes("count=1"), "the chord works again once closed");
+print("0056-help-overlay ok");
