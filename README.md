@@ -427,12 +427,17 @@ entry: src/main.tdm
 deps: []
 ```
 
-A program that uses it names the package beside its own and imports by name:
+A program that uses it names the package beside its own and imports by name
+(the same split as bell's own manifest):
 
 ```
-name  = "myapp"
-entry = "main.tdm"
-deps  = ["bell"]
+# package.tdm
+name = "myapp"
+loki = "loki.toon"
+
+# loki.toon
+entry: main.tdm
+deps[1]: bell
 ```
 
 ```tandem
@@ -449,11 +454,13 @@ tandem run examples/counter/main.tdm      # or: tandem build examples/counter/ma
 
 ## Requirements
 
-- Tandem 4.13 or newer, built from
-  [Unanimous-Inc/tandem](https://github.com/Unanimous-Inc/tandem): `tui` is the
-  host object bell draws into, and bare package imports are how a program
-  names `bell`. `TANDEM=/path/to/bin/tandem` tells the test runner which
-  compiler to use.
+- Tandem 4.13 or newer, the current rolling release: install a release with
+  its `install.sh`
+  (`curl -fsSL https://github.com/Unanimous-Inc/tandem/releases/latest/download/install.sh | sh`)
+  or build [Unanimous-Inc/tandem](https://github.com/Unanimous-Inc/tandem) from
+  a checkout. `tui` is the host object bell draws into, and bare package
+  imports are how a program names `bell`. `TANDEM=/path/to/bin/tandem` tells
+  the test runner which compiler to use.
 - A terminal. Without one, `Terminal.start()` answers `false`, every write is a
   no-op, and the application still renders into its buffer — which is how the
   cases run.
